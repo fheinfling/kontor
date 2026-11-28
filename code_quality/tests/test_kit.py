@@ -417,9 +417,83 @@ class FixtureCases(unittest.TestCase):
 
 
 
+class AgentCliLock(unittest.TestCase):
+    @staticmethod
+    def payload_revision_where(root: Path = KIT.parent) -> str:
+        """[review].where from the revision the payload's absence comes from. CI overwrites the
+        working-tree quality.toml with the BASE policy before the gate runs, so when the absence is
+        committed, the committed policy is the one it must agree with (a PR switching ci -> local)."""
+        committed = subprocess.run(["git", "-C", str(root), "cat-file", "-e", "HEAD:./code_quality/ci/agent-clis"],
+                                   capture_output=True).returncode != 0
+        head = subprocess.run(["git", "-C", str(root), "show", "HEAD:./quality.toml"], capture_output=True, text=True)
+        if committed and head.returncode == 0:
+            return tomllib.loads(head.stdout).get("review", {}).get("where", "ci")
+        return ci_policy.read(str(root / "quality.toml"))["review_where"]
+
+    def test_absence_is_checked_against_the_payload_revision_policy(self):
+        with TempRepo() as r:
+            r.write("quality.toml", '[review]\nwhere = "local"\n')
+            r.commit("switch to local review; installer removed agent-clis")
+            r.write("quality.toml", '[review]\nwhere = "ci"\n')   # CI copies the base policy over it
+            self.assertEqual(self.payload_revision_where(r.path), "local")
+            r.write("code_quality/ci/agent-clis/package.json", "{}\n")
+            r.commit("base still vendors the payload")
+            (r.path / "code_quality/ci/agent-clis/package.json").unlink()   # uncommitted local removal
+            r.write("quality.toml", '[review]\nwhere = "local"\n')
+            self.assertEqual(self.payload_revision_where(r.path), "local")
+
+    def read_manifests(self):
+        directory = KIT / "ci/agent-clis"
+        if not directory.exists():
+            # Local-mode consumers intentionally vendor no npm metadata.
+            self.assertEqual(self.payload_revision_where(), "local")
+            return None
+        return (json.loads((directory / "package.json").read_text()),
+                json.loads((directory / "package-lock.json").read_text()))
+
+    def test_manifest_pins_match_lock_root_and_resolved_versions(self):
+        manifests = self.read_manifests()
+        if manifests is None:
+            return
+        manifest, lock = manifests
+        self.assertEqual(lock["lockfileVersion"], 3)
+        self.assertEqual(manifest["dependencies"], lock["packages"][""]["dependencies"])
+        for name, version in manifest["dependencies"].items():
+            with self.subTest(package=name):
+                self.assertRegex(version, r"^\d+\.\d+\.\d+$")
+                self.assertEqual(version, lock["packages"][f"node_modules/{name}"]["version"])
+
+    def test_every_downloaded_package_has_integrity(self):
+        manifests = self.read_manifests()
+        if manifests is None:
+            return
+        _, lock = manifests
+        packages = {path: entry for path, entry in lock["packages"].items() if path}
+        self.assertTrue(packages)
+        for path, entry in packages.items():
+            with self.subTest(package=path):
+                # The root entry describes this private project, not a downloaded package.
+                self.assertRegex(entry.get("integrity", ""), r"^sha512-[A-Za-z0-9+/]+={0,2}$")
+
+
 class InstallerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = KIT
+        if not (KIT / "ci/agent-clis").exists():
+            # These are copy tests, also run in local-mode consumers. Model the optional
+            # upstream payload there with empty npm metadata in a throwaway source tree.
+            tmp = tempfile.TemporaryDirectory(prefix="kit-test-source-")
+            cls.addClassCleanup(tmp.cleanup)
+            cls.source = Path(tmp.name) / "code_quality"
+            shutil.copytree(KIT, cls.source, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
+            payload = cls.source / "ci/agent-clis"
+            payload.mkdir()
+            (payload / "package.json").write_text('{"private": true, "dependencies": {}}\n')
+            (payload / "package-lock.json").write_text('{"lockfileVersion": 3, "packages": {"": {}}}\n')
+
     def install(self, repo: Path, profile: str) -> str:
-        return subprocess.run([sys.executable, str(KIT / "install.py"), str(repo), "--profile", profile],
+        return subprocess.run([sys.executable, str(self.source / "install.py"), str(repo), "--profile", profile],
                               check=True, capture_output=True, text=True).stdout
 
     def test_fresh_solo_install_creates_everything_and_is_idempotent(self):
@@ -496,6 +570,58 @@ class InstallerTests(unittest.TestCase):
             self.assertEqual((r.path / ".github/workflows/quality-gate-refresh.yml").read_bytes(),
                              (KIT / "ci/quality-gate-refresh.yml").read_bytes())
 
+    def test_cli_manifests_are_vendored_only_for_api_review(self):
+        for profile in ("team", "solo"):
+            for where in ("local", "ci", None):
+                with self.subTest(profile=profile, where=where), TempRepo() as r:
+                    # Missing setting defaults to CI, exactly as ci_policy.read does.
+                    policy = "version = 1\n" if where is None else f'[review]\nwhere = "{where}"\n'
+                    r.write("quality.toml", policy)
+                    self.install(r.path, profile)
+                    directory = r.path / "code_quality/ci/agent-clis"
+                    self.assertEqual(directory.exists(), where != "local")
+                    if directory.exists():
+                        for name in ("package.json", "package-lock.json"):
+                            self.assertEqual((directory / name).read_bytes(), (self.source / "ci/agent-clis" / name).read_bytes())
+                        self.assertFalse((directory / "node_modules").exists())
+                    else:
+                        self.assertEqual(list((r.path / "code_quality").rglob("package*.json")), [])
+                    self.assertEqual((r.path / "quality.toml").read_text(), policy)
+                    self.assertFalse((r.path / ".github/dependabot.yml").exists())
+
+    def test_rerunning_installer_adds_and_removes_cli_manifests_on_mode_change(self):
+        with TempRepo() as r:
+            for where in ("local", "ci", "local"):
+                r.write("quality.toml", f'[review]\nwhere = "{where}"\n')
+                self.install(r.path, "solo")
+                self.assertEqual((r.path / "code_quality/ci/agent-clis").exists(), where == "ci")
+
+    def test_local_mode_dry_run_does_not_remove_existing_cli_manifests(self):
+        with TempRepo() as r:
+            self.install(r.path, "solo")
+            r.write("quality.toml", '[review]\nwhere = "local"\n')
+            install.Installer(r.path, "solo", dry_run=True).run()
+            self.assertTrue((r.path / "code_quality/ci/agent-clis/package-lock.json").is_file())
+
+    def test_api_review_requires_a_source_kit_with_cli_manifests(self):
+        with TempRepo() as source, TempRepo() as target:
+            target.write("quality.toml", '[review]\nwhere = "ci"\n')
+            with mock.patch.object(install, "KIT", source.path):
+                with self.assertRaisesRegex(SystemExit, "re-run the installer from an upstream kit"):
+                    install.Installer(target.path, "solo", dry_run=False).copy_kit()
+            self.assertFalse((target.path / "code_quality").exists())
+
+    def test_installed_node_modules_are_not_copied_from_source(self):
+        with TempRepo() as source, TempRepo() as target:
+            target.write("quality.toml", '[review]\nwhere = "ci"\n')
+            for name in ("package.json", "package-lock.json"):
+                source.write(f"ci/agent-clis/{name}", "{}\n")
+            source.write("ci/agent-clis/node_modules/example/package.json", "{}\n")
+            with mock.patch.object(install, "KIT", source.path):
+                install.Installer(target.path, "solo", dry_run=False).copy_kit()
+            self.assertTrue((target.path / "code_quality/ci/agent-clis/package-lock.json").is_file())
+            self.assertFalse((target.path / "code_quality/ci/agent-clis/node_modules").exists())
+
     def test_settings_merge_keeps_existing_and_is_idempotent(self):
         kit = json.loads((KIT / "hooks" / "settings.json").read_text())
         kit.pop("$comment", None)
@@ -548,16 +674,23 @@ class TrustedKit(unittest.TestCase):
             r.write("code_quality/scripts/qlib.py", "# base qlib\n")
             r.write("code_quality/quality.toml", "version = 1\n")
             r.write("quality.toml", "version = 1\n# base\n")
+            for name in ("package.json", "package-lock.json"):
+                r.write(f"code_quality/ci/agent-clis/{name}", '{"source": "base"}\n')
             r.commit("base")
             base = git(r.path, "rev-parse", "HEAD").strip()
             r.write("quality.toml", "version = 1\n# tampered by the PR\n")
             r.write("code_quality/scripts/qlib.py", "# PR qlib\n")
+            for name in ("package.json", "package-lock.json"):
+                r.write(f"code_quality/ci/agent-clis/{name}", '{"source": "PR"}\n')
             r.commit("pr")
             out = self.stage(r.path, base).stdout
             self.assertEqual((r.path / "_trusted" / "quality.toml").read_text(), "version = 1\n# base\n")
             self.assertEqual((r.path / "_trusted" / "code_quality" / "scripts" / "qlib.py").read_text(), "# base qlib\n")
             self.assertFalse((r.path / "_trusted" / "BOOTSTRAP").exists())
             self.assertNotIn("::warning", out)
+            for name in ("package.json", "package-lock.json"):
+                self.assertEqual((r.path / "_trusted/code_quality/ci/agent-clis" / name).read_text(),
+                                 '{"source": "base"}\n')
 
     def test_bootstrap_uses_the_pr_copy_and_marks_it(self):
         with TempRepo() as r:
@@ -566,6 +699,7 @@ class TrustedKit(unittest.TestCase):
             base = git(r.path, "rev-parse", "HEAD").strip()
             r.write("code_quality/scripts/qlib.py", "# PR qlib\n")
             r.write("code_quality/quality.toml", "version = 1\n# kit copy\n")
+            r.write("code_quality/ci/agent-clis/package-lock.json", '{"source": "PR"}\n')
             r.commit("install the kit")
             out = self.stage(r.path, base).stdout
             self.assertTrue((r.path / "_trusted" / "BOOTSTRAP").exists())
@@ -574,6 +708,7 @@ class TrustedKit(unittest.TestCase):
             self.assertEqual((r.path / "_trusted" / "quality.toml").read_text(), "version = 1\n# kit copy\n")
             policy = ci_policy.read(str(r.path / "_trusted" / "quality.toml"))
             self.assertTrue(policy["bootstrap"])
+            self.assertFalse((r.path / "_trusted/code_quality/ci/agent-clis").exists())
 
 
     def test_kit_upgrade_runs_under_the_new_scripts_and_is_marked(self):
@@ -586,6 +721,7 @@ class TrustedKit(unittest.TestCase):
             r.write("code_quality/scripts/qlib.py", "# v2 qlib\n")
             r.write("code_quality/KIT_VERSION", "2\n")
             r.write("quality.toml", "version = 1\n# PR tries to bring its own policy\n")
+            r.write("code_quality/ci/agent-clis/package-lock.json", '{"source": "PR"}\n')
             r.commit("upgrade")
             out = self.stage(r.path, base).stdout
             self.assertEqual((r.path / "_trusted" / "code_quality" / "scripts" / "qlib.py").read_text(), "# v2 qlib\n")
@@ -593,6 +729,7 @@ class TrustedKit(unittest.TestCase):
             # The scripts are the PR's; the policy stays the base's.
             self.assertEqual((r.path / "_trusted" / "quality.toml").read_text(), "version = 1\n# base policy\n")
             self.assertIn("::warning", out)
+            self.assertFalse((r.path / "_trusted/code_quality/ci/agent-clis").exists())
 
     def test_unparsable_version_counts_as_an_upgrade(self):
         with TempRepo() as r:
@@ -740,6 +877,107 @@ class WorkflowTrustedKit(unittest.TestCase):
         self.assertEqual(wf.count('eval "$TRUSTED_KIT_FN"; trusted_kit'), 4)
         self.assertNotIn('run: bash code_quality/scripts/trusted_kit.sh', wf)
         self.assertIn('git show "$BASE_REF:code_quality/scripts/trusted_kit.sh" | bash -s', wf)
+
+    def cli_install_script(self):
+        wf = (KIT / "ci/quality-gate.yml").read_text()
+        step = wf.split("      - name: Install agent CLIs", 1)[1].split("      - name:", 1)[0]
+        return textwrap.dedent(step.split("        run: |\n", 1)[1])
+
+    def test_cli_install_is_only_in_api_review_job(self):
+        wf = (KIT / "ci/quality-gate.yml").read_text()
+        review = wf.split("\n  review:\n", 1)[1].split("\n  quality-gate:\n", 1)[0]
+        self.assertIn("needs.policy.outputs.review_where == 'ci'", review)
+        self.assertEqual(wf.count("npm ci"), 1)
+        self.assertIn("npm ci", review)
+        self.assertNotRegex(wf, r"npm (i|install) -g")
+
+    def test_cli_install_uses_base_commit_lock_and_exports_path(self):
+        for state in ("base", "missing", "missing-lock", "bootstrap-upgrade"):
+            with self.subTest(state=state), TempRepo() as r, tempfile.TemporaryDirectory(prefix="kit-test-clis-") as tmp:
+                r.write("README.md", "base\n")
+                if state != "missing":
+                    r.write("code_quality/ci/agent-clis/package.json", '{"source": "base"}\n')
+                    if state != "missing-lock":
+                        r.write("code_quality/ci/agent-clis/package-lock.json", '{"source": "base"}\n')
+                r.commit("base")
+                base = git(r.path, "rev-parse", "HEAD").strip()
+                # PR files must never be installed, also when the base lacks the lock.
+                for name in ("package.json", "package-lock.json"):
+                    r.write(f"code_quality/ci/agent-clis/{name}", '{"source": "PR"}\n')
+                r.commit("PR")
+                runner = Path(tmp)
+                trusted = runner / "trusted"
+                trusted.mkdir()
+                if state == "bootstrap-upgrade":
+                    # An upgrade PR stages the PR's kit; the base's lock must still be installed.
+                    (trusted / "BOOTSTRAP").write_text("the base branch's kit is version 1 and this PR brings version 2\n")
+                    staged = trusted / "code_quality/ci/agent-clis"
+                    staged.mkdir(parents=True)
+                    for name in ("package.json", "package-lock.json"):
+                        (staged / name).write_text('{"source": "staged PR"}\n')
+                cli = runner / "agent-clis"
+                calls, github_path = runner / "calls", runner / "path"
+                stub = 'npm() { printf "%s\\n" "$PWD" "$*" > "$CALLS"; cat package.json package-lock.json >> "$CALLS"; }\n'
+                result = subprocess.run(["bash", "-e", "-c", stub + self.cli_install_script()], cwd=r.path,
+                                        env={**os.environ, "RUNNER_TEMP": str(runner), "BASE_REF": base,
+                                             "GITHUB_PATH": str(github_path), "CALLS": str(calls)},
+                                        capture_output=True, text=True)
+                if state in ("base", "bootstrap-upgrade"):
+                    self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                    recorded = calls.read_text().splitlines()
+                    self.assertEqual(Path(recorded[0]).resolve(), cli.resolve())
+                    self.assertEqual(recorded[1:], ["ci --include=optional", '{"source": "base"}', '{"source": "base"}'])
+                    self.assertEqual(github_path.read_text().strip(), str(cli / "node_modules/.bin"))
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(calls.exists(), "npm must not run without a trusted base lock")
+                    self.assertFalse(github_path.exists())
+                    self.assertIn("re-run the installer", result.stdout)
+
+    def test_review_job_never_runs_pr_scripts_with_secrets(self):
+        # A bootstrap PR stages its own scripts; the review job runs them with API keys, so it must
+        # swap in the base's copy (or stop when the base has none). Runs the real staging step.
+        wf = (KIT / "ci/quality-gate.yml").read_text()
+        review = wf.split("\n  review:\n", 1)[1].split("\n  quality-gate:\n", 1)[0]
+        step = review.split("      - name: Trusted kit from base branch\n", 1)[1].split("      - name:", 1)[0]
+        script = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        kit_fn = re.search(r"TRUSTED_KIT_FN: '(.*)'\n", wf)[1]
+        # Every credential-bearing step runs scripts from the staged kit only.
+        for line in review.splitlines():
+            if "python3 " in line:
+                self.assertIn("python3 $RUNNER_TEMP/trusted/code_quality/scripts/", line)
+        for case in ("same", "upgrade", "install"):
+            with self.subTest(case=case), TempRepo() as r, tempfile.TemporaryDirectory(prefix="kit-test-rv-") as tmp:
+                if case == "install":
+                    r.write("README.md", "no kit\n")
+                else:
+                    r.write("code_quality/scripts/qlib.py", "# base qlib\n")
+                    r.write("code_quality/scripts/classify_risk.py", "# base classifier\n")
+                    r.write("code_quality/scripts/trusted_kit.sh",
+                            (KIT / "scripts/trusted_kit.sh").read_text())
+                    r.write("code_quality/quality.toml", "version = 1\n# base kit policy\n")
+                r.commit("base")
+                base = git(r.path, "rev-parse", "HEAD").strip()
+                r.write("code_quality/scripts/trusted_kit.sh", (KIT / "scripts/trusted_kit.sh").read_text())
+                r.write("code_quality/scripts/qlib.py", "# PR qlib\n")
+                r.write("code_quality/scripts/classify_risk.py", "import os; print(os.environ)  # PR\n")
+                r.write("code_quality/quality.toml", "version = 1\n# PR kit policy\n")
+                if case != "same":
+                    r.write("code_quality/KIT_VERSION", "2\n")
+                r.commit("PR")
+                result = subprocess.run(["bash", "-e", "-c", script], cwd=r.path, capture_output=True, text=True,
+                                        env={**os.environ, "RUNNER_TEMP": tmp, "BASE_REF": base,
+                                             "TRUSTED_KIT_FN": kit_fn})
+                staged = Path(tmp) / "trusted/code_quality/scripts"
+                if case == "install":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("No trusted reviewer", result.stdout)
+                    self.assertFalse((r.path / "quality.toml").exists(), "nothing may run after the refusal")
+                    continue
+                self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+                self.assertEqual((staged / "classify_risk.py").read_text(), "# base classifier\n")
+                self.assertEqual((staged / "qlib.py").read_text(), "# base qlib\n")
+                self.assertEqual((r.path / "quality.toml").read_text(), "version = 1\n# base kit policy\n")
 
 
 class ApprovalDepth(unittest.TestCase):

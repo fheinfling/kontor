@@ -18,7 +18,9 @@
 # so those PRs get their own copy staged instead, a BOOTSTRAP marker, and a visible warning. The
 # marker is reported by ci_policy.py, and the quality-gate job then fails on purpose: a PR that
 # changes the gate is merged deliberately, never by the gate. The marker also shows that the
-# scripts (on install, also the policy) came from the PR. An upgrade keeps the base's quality.toml
+# scripts (on install, also the policy) came from the PR. Agent CLI manifests/locks are excluded
+# from bootstrap staging; the review job reads them straight from the base commit instead.
+# An upgrade keeps the base's quality.toml
 # and REVIEW.md. All other PRs run entirely under the base copy. CI runs the BASE's copy of this
 # script whenever the base has one (see ci/quality-gate.yml), so the PR cannot rewrite this decision.
 set -euo pipefail
@@ -55,7 +57,8 @@ if [ "$base_version" -ge "$head_version" ]; then
   done
   echo "trusted_kit: policy and scripts staged from base ${base:0:12}"
 else
-  cp -R code_quality "$dst/"
+  mkdir -p "$dst/code_quality"
+  tar -C code_quality --exclude='./ci/agent-clis' -cf - . | tar -xf - -C "$dst/code_quality"
   for f in quality.toml REVIEW.md; do
     if [ "$base_version" -gt 0 ]; then
       # Upgrade: only the scripts are new. The policy stays the base's, so a PR that bumps

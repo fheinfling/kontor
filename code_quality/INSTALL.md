@@ -32,6 +32,12 @@ once the hook is active.
 
 ## 1. Run the installer
 
+For local review without API keys, first copy the chosen policy template
+(`profiles/solo.toml` or `quality.toml`) from the upstream kit to the target's root
+`quality.toml`, if it is missing, and set `[review].where = "local"`. The installer
+reads that setting before copying: local mode gets no `code_quality/ci/agent-clis/`
+and therefore no npm manifest or lockfile. New policies default to `"ci"`.
+
 ```bash
 python3 /path/to/code_quality/install.py . --profile solo   # or team
 ```
@@ -43,6 +49,14 @@ into `.claude/settings.json`. It prints what it did, what it left alone, and the
 checklist below. Re-running it later updates the kit without touching your files.
 The kit owns `.github/workflows/quality-gate.yml`, `quality-gate-review.yml` and
 `quality-gate-refresh.yml`; all three are overwritten on update.
+Only API-key mode (`[review].where = "ci"`, also the default when unset) vendors
+`code_quality/ci/agent-clis/`. Re-run the installer from the upstream kit whenever
+switching modes: it adds that directory for CI review and removes it for local
+review. A local-mode vendored copy lacks the payload needed to enable CI review.
+No consumer Dependabot configuration is added. CLI versions come from the
+kit-owned lockfile, not `[agents]`; see [README.md](README.md#daily-use) for the
+CLI bump procedure (edit `package.json`, then run
+`npm install --package-lock-only --ignore-scripts` in `ci/agent-clis/`).
 Commit: `git add -A && git commit -m "quality kit: install (mechanical)"`.
 
 ## 2. Make `quality.toml` true for this repo

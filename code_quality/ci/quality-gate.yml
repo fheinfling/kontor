@@ -111,6 +111,20 @@ jobs:
       - name: Trusted kit from base branch
         run: |
           eval "$TRUSTED_KIT_FN"; trusted_kit
+          # On a bootstrap (install/upgrade) PR the staged scripts are the PR's own, and the steps
+          # below run them with the API keys and a write token before anyone approves. Run the
+          # base's scripts instead; a base without a kit has none to trust, so that review fails.
+          if [ -f $RUNNER_TEMP/trusted/BOOTSTRAP ]; then
+            if ! git cat-file -e "$BASE_REF:code_quality/scripts/qlib.py" 2>/dev/null; then
+              echo "::error title=No trusted reviewer::$(cat $RUNNER_TEMP/trusted/BOOTSTRAP). The base has no kit scripts to run with the API keys; review this PR locally."
+              exit 1
+            fi
+            rm -rf $RUNNER_TEMP/trusted/code_quality
+            git archive "$BASE_REF" code_quality | tar -x -C $RUNNER_TEMP/trusted
+            git cat-file -e "$BASE_REF:quality.toml" 2>/dev/null || cp $RUNNER_TEMP/trusted/code_quality/quality.toml $RUNNER_TEMP/trusted/quality.toml
+            if [ -n "$(find $RUNNER_TEMP/trusted -type l)" ]; then echo "::error::refusing symlinks in the base kit"; exit 1; fi
+            echo "::notice title=quality bootstrap::The review runs the base's kit scripts, not this PR's."
+          fi
           cp $RUNNER_TEMP/trusted/quality.toml quality.toml
           cp $RUNNER_TEMP/trusted/REVIEW.md REVIEW.md 2>/dev/null || true
           git update-index --assume-unchanged quality.toml REVIEW.md 2>/dev/null || true
@@ -120,10 +134,24 @@ jobs:
           path: .quality
           key: quality-${{ github.event.pull_request.number }}-${{ github.run_id }}
           restore-keys: quality-${{ github.event.pull_request.number }}-
-      - name: Install agent CLIs (versions pinned in the base branch's quality.toml)
+      - name: Install agent CLIs (integrity-pinned lock from the base branch)
         run: |
-          read -r CLAUDE_CLI CODEX_CLI < <(python3 -I -c 'import sys, tomllib; a = tomllib.load(open(sys.argv[1], "rb"))["agents"]; print(a["claude_cli"], a["codex_cli"])' "$RUNNER_TEMP/trusted/quality.toml")
-          npm i -g "@anthropic-ai/claude-code@${CLAUDE_CLI}" "@openai/codex@${CODEX_CLI}"
+          # Read the lock straight from the base commit, never from the staged kit: on a bootstrap
+          # (install/upgrade) PR the staged kit is the PR's, but the base's lock is still trusted.
+          CLI_DIR="$RUNNER_TEMP/agent-clis"
+          mkdir "$CLI_DIR"
+          for f in package.json package-lock.json; do
+            if ! git cat-file -e "$BASE_REF:code_quality/ci/agent-clis/$f" 2>/dev/null; then
+              echo "::error::API-key review requires code_quality/ci/agent-clis/$f on the base branch. Set [review].where = \"ci\" and re-run the installer from the upstream kit, then merge that kit update."
+              exit 1
+            fi
+            git show "$BASE_REF:code_quality/ci/agent-clis/$f" > "$CLI_DIR/$f"
+          done
+          cd "$CLI_DIR"
+          # Claude's lock entry hasInstallScript and native bin/claude.exe prevent assuming
+          # --ignore-scripts is safe. Both CLIs need their locked optional platform packages.
+          npm ci --include=optional
+          echo "$CLI_DIR/node_modules/.bin" >> "$GITHUB_PATH"
       - name: Risk tier
         id: risk
         env: { ANTHROPIC_API_KEY: "${{ secrets.ANTHROPIC_API_KEY }}" }

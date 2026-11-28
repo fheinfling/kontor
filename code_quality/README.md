@@ -66,6 +66,7 @@ code_quality/
 ├── ci/quality-gate.yml       ← GitHub Actions: checks, review, approval gate, merge queue
 ├── ci/quality-gate-review.yml  ← review submitted/dismissed: permission-less relay
 ├── ci/quality-gate-refresh.yml ← workflow_run on the relay: re-run the PR run's gate job
+├── ci/agent-clis/            ← npm manifest + integrity lock, vendored only for API-key review
 ├── templates/                ← PR template, CODEOWNERS (closes the workflow self-edit hole)
 ├── evals/                    ← incidents → reviewer regression tests; runner
 ├── tests/                    ← the kit's own regression tests (stdlib unittest)
@@ -87,6 +88,13 @@ agent do that part, send it [INSTALL.md](INSTALL.md); it says how, including the
 `QUALITY_ALLOW_POLICY_EDITS=1` the install session needs.
 `.github/workflows/quality-gate.yml`, `quality-gate-review.yml` and `quality-gate-refresh.yml`
 are kit-owned and overwritten on updates.
+
+For local review, copy the chosen policy template to the target's `quality.toml`
+and set `[review].where = "local"` **before** running the installer. It then leaves
+out `code_quality/ci/agent-clis/` entirely: no npm manifest or lockfile for GitHub's
+dependency graph or Dependabot. Re-running the upstream installer after changing
+the mode adds that directory for `"ci"` or removes it for `"local"`. An omitted
+setting defaults to `"ci"`, as in the workflow. The installer adds no Dependabot config.
 
 Then:
 
@@ -162,6 +170,34 @@ approval on a PR someone else opened, the director review on your own),
 accepting it only from a human in `[risk].humans` and only for the head commit.
 No comment, no merge. What you give up: the review no longer runs in a neutral
 environment, so the sign-off rests on the publisher's machine and judgment.
+
+**CI CLI pins.** In API-key mode (`[review].where = "ci"`), CI runs
+`npm ci --include=optional` from `code_quality/ci/agent-clis/` read straight
+from the base commit (also on bootstrap PRs), then adds its `node_modules/.bin` to `PATH`.
+The review job also runs the base commit's kit scripts on bootstrap PRs, never the
+PR's, because they run with the API keys before anyone approves.
+The kit-owned lockfile supplies versions and integrity hashes, including optional
+platform binaries. Install scripts stay enabled: Claude's locked metadata marks
+an install script and a native `bin/claude.exe` entry point, so skipping scripts
+is not assumed safe. The pinned Claude package requires Node 22 or newer.
+The PR's own manifest/lock is never installed; if the base lacks them, re-run
+the installer from the upstream kit with CI review enabled and merge that update
+before expecting review CI to pass.
+
+To bump the CLIs, edit the exact dependency versions in
+`code_quality/ci/agent-clis/package.json`, then run:
+
+```bash
+cd code_quality/ci/agent-clis
+npm install --package-lock-only --ignore-scripts
+```
+
+Review both files, run the kit tests and reviewer evals, and update consumers with
+the upstream installer. Lock generation needs no install scripts; running the
+CLIs is a separate concern. The unused `claude_cli`/`codex_cli` profile settings
+have been removed, so there are no profile version pins to synchronize. Old
+consumer settings are ignored. Tests enforce that manifest pins, lock root pins,
+and resolved versions agree and that every downloaded package has an integrity hash.
 
 **Gate re-evaluation.** Pushes start `quality-gate.yml` through `pull_request`;
 the workflow also runs on `merge_group`. A review submitted or dismissed runs `quality-gate-review.yml`, a relay with no permissions (review events run the PR's copy of a workflow, read-only on fork PRs) that only names the PR and head commit in its run title. That completion triggers `quality-gate-refresh.yml` through `workflow_run`, which always runs the default branch's copy with the `refresh` job granted `contents: read`, `actions: write` and `pull-requests: read` (for the pulls API), fork PRs included, using only `gh` and `jq` with no checkout or repository code. It accepts the title only in the exact expected form and only for a PR whose live head is that commit, selects that PR's newest `pull_request` run for the head (GitHub's non-empty `pull_requests` must contain the PR; fork runs with an empty list need the exact `quality-gate for PR #N` title plus the PR's head repository and branch), polls every 15 seconds for up to 20 minutes until it completes, then re-runs only its `quality-gate` job, whatever its verdict. It skips the re-run with a notice when the run was cancelled or the head moved meanwhile: re-running a stale run would cancel the new head's run through the shared concurrency group, and the new run reads the review itself. A re-run keeps the original event, so the gate job re-reads the PR's live base and stages the policy from it; if `[review].where` changed, it fails closed and asks for a full re-run.
