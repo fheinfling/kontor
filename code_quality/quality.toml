@@ -11,10 +11,8 @@ version = 1
 implementer   = "claude"            # "claude" | "codex"
 claude_model  = "claude-opus-5-5"
 codex_model   = "gpt-6-astra"
-# CLI versions CI installs from npm. Pinned so the reviewer cannot change under you between
-# runs; bump them deliberately and re-run the evals first (this file is Tier 2).
-claude_cli    = "2.1.323"           # @anthropic-ai/claude-code
-codex_cli     = "0.167.0"           # @openai/codex
+# CI CLI versions and integrity hashes live in ci/agent-clis/package-lock.json in the kit.
+# Bump via its package.json + npm install --package-lock-only --ignore-scripts; see README.md.
 
 [checks]
 # Deterministic gates. Commands run from repo root; any non-zero exit fails.

@@ -16,6 +16,7 @@ import argparse
 import json
 import shutil
 import sys
+import tomllib
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parent
@@ -37,8 +38,9 @@ def internal_cases() -> set[str]:
     return out
 
 
-def kit_ignore():
-    return shutil.ignore_patterns("__pycache__", "results", ".quality", *sorted(internal_cases()))
+def kit_ignore(api_review: bool):
+    return shutil.ignore_patterns("__pycache__", "node_modules", "results", ".quality",
+                                  *([] if api_review else ["agent-clis"]), *sorted(internal_cases()))
 
 
 class Installer:
@@ -54,12 +56,24 @@ class Installer:
 
     # -- steps -------------------------------------------------------------------------------
     def copy_kit(self) -> None:
+        policy = self.target / "quality.toml"
+        if not policy.exists():
+            policy = KIT / ("quality.toml" if self.profile == "team" else "profiles/solo.toml")
+        where = tomllib.loads(policy.read_text()).get("review", {}).get("where", "ci")
+        if where not in ("ci", "local"):
+            sys.exit('install: [review].where must be "ci" or "local"')
+        api_review = where == "ci"
+        if api_review and not all((KIT / "ci/agent-clis" / name).is_file()
+                                  for name in ("package.json", "package-lock.json")):
+            sys.exit("install: API-key review needs ci/agent-clis; re-run the installer from an upstream kit copy containing it")
         dst = self.target / "code_quality"
         if dst.resolve() == KIT.resolve():
             self.kept.append("code_quality/ (installer runs from the target's own copy; nothing to copy)")
             return
 
         def do() -> None:
+            if not api_review:
+                shutil.rmtree(dst / "ci/agent-clis", ignore_errors=True)
             if dst.exists():  # drop kit files that no longer exist upstream, except the repo's own cases/results
                 for name in internal_cases():  # source-only cases an older installer copied in
                     shutil.rmtree(dst / "evals" / "cases" / name, ignore_errors=True)
@@ -71,8 +85,9 @@ class Installer:
                         p.unlink()
                     elif p.is_dir() and not any(p.iterdir()):
                         p.rmdir()
-            shutil.copytree(KIT, dst, dirs_exist_ok=True, ignore=kit_ignore())
+            shutil.copytree(KIT, dst, dirs_exist_ok=True, ignore=kit_ignore(api_review))
         self.act("code_quality/ copied (kit files updated; your evals/cases kept; source-only seed cases left out)", do)
+        self.done.append(f"code_quality/ci/agent-clis/ {'included for API-key review' if api_review else 'omitted/removed for local review'}")
 
     def create_if_missing(self, rel: str, src: Path) -> None:
         dst = self.target / rel
