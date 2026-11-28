@@ -28,7 +28,7 @@ targets += [
     .target(name: "KontorApple", dependencies: ["KontorCore"]),
     .executableTarget(
         name: "kontor",
-        dependencies: ["KontorCore", "KontorApple"]
+        dependencies: ["KontorCore", "KontorApple", "FinTSKit"]
     ),
     .testTarget(name: "KontorAppleTests", dependencies: ["KontorApple"]),
     .testTarget(name: "kontorTests", dependencies: ["kontor"]),

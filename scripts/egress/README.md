@@ -44,9 +44,12 @@ Why a group and not a separate user: the sync has to run as you, because the Key
    sudo rm /usr/local/bin/kontor-curl-probe
    ```
    The confined `example.com` call only shows the rule works if the unconfined one answered and the listed host answers through the same probe. A failure on all three is a network problem, not the allowlist.
+   **Complete this step before the first real FinTS probe**, and record its outcome in the Limits section without provider details.
 5. Register the schedule from the installed binary, so the launch agent runs the confined one, and make it refuse to sync unconfined: `/usr/local/bin/kontor schedule --require-egress`. That writes `KONTOR_REQUIRE_EGRESS=1` into the launch agent's environment. Running `kontor schedule` again later keeps the variable.
 
 ## Keeping the table fresh
+For `kontor fints probe BLZ URL`, add the host portion of the bank's published FinTS URL to the local `/etc/pf.anchors/kontor.hosts` in step 3. Refresh with the command below after changing that file. Run the probe with `KONTOR_REQUIRE_EGRESS=1`; the product ID is sent to the supplied URL, so verify its host first.
+
 `pf` resolves the hostnames when the table loads. Providers behind CDNs change addresses, so refresh the table regularly. The table lives inside the anchor, so the anchor must be named:
 
 ```sh

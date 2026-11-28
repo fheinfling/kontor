@@ -11,6 +11,7 @@ struct KontorCLI {
           balances --account ID   balance history for one account
           holdings --account ID   latest holdings for one depot
           sync [connection ...]   run all connectors, or the named ones
+          fints probe BLZ URL     anonymous FinTS dialog: fetch the bank's public parameters and print a summary
           runs                    recent sync runs
           schedule [--off]        register (or remove) the launch agent, every 4 hours
             [--require-egress]    and set KONTOR_REQUIRE_EGRESS=1 in its environment (kept on re-schedule)
@@ -19,7 +20,10 @@ struct KontorCLI {
 
         environment:
           KONTOR_DB=<path>          overrides the database path
-          KONTOR_REQUIRE_EGRESS=1   refuse to sync unless the egress allowlist applies to this process
+          KONTOR_REQUIRE_EGRESS=1   refuse to sync or probe unless the egress allowlist applies to this process
+
+        The FinTS product ID is sent to the URL given; a mistyped host receives it.
+        Run probes with KONTOR_REQUIRE_EGRESS=1 and the bank host in the egress allowlist.
         """
 
     static func main() async {
@@ -39,6 +43,9 @@ struct KontorCLI {
 
     static func run(_ command: String, _ arguments: [String]) async throws {
         switch command {
+        case "fints":
+            guard arguments.first == "probe" else { print(usage); exit(2) }
+            try await fintsProbe(Array(arguments.dropFirst()))
         case "db-path":
             print(databasePath)
         case "egress":
@@ -137,7 +144,7 @@ struct KontorCLI {
     static func checkEgress() throws {
         guard case .unconfined(let reason) = EgressConfinement.status() else { return }
         if ProcessInfo.processInfo.environment["KONTOR_REQUIRE_EGRESS"] == "1" {
-            throw CLIError.usage("refusing to sync: \(reason)")
+            throw CLIError.usage("refusing to connect: \(reason)")
         }
         fputs("kontor: warning: \(reason)\n", stderr)
     }
@@ -184,9 +191,10 @@ struct KontorCLI {
 
 enum CLIError: Error, CustomStringConvertible {
     case usage(String)
+    case failed(String)
     var description: String {
         switch self {
-        case .usage(let m): return m
+        case .usage(let m), .failed(let m): return m
         }
     }
 }
