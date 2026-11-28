@@ -1,0 +1,4 @@
+# Template for the local /etc/pf.anchors/kontor.hosts file, loaded into pf table <kontor_allow>.
+# Add your providers' API hostnames to that local file, one per line, for access on port 443.
+# Use hostnames only, without a URL scheme or path. Keep actual hosts out of this repository.
+# This template allows no provider traffic until the local file is populated.
