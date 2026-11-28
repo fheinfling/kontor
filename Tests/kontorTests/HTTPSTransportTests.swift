@@ -103,6 +103,16 @@ struct HTTPSTransportTests {
         }
     }
 
+    @Test func sessionNeitherStoresNorSendsCookies() async {
+        await check {
+            let connection = try transport(.success)
+            defer { connection.session.finishTasksAndInvalidate() }
+            let configuration = connection.session.configuration
+            equal(configuration.httpCookieStorage == nil, true)
+            equal(configuration.httpShouldSetCookies, false)
+        }
+    }
+
     @Test func fileURLFailsWithInvalidURL() async {
         await check {
             guard let url = URL(string: "file:///tmp/testbank") else { throw FixtureFailure.invalidURL }

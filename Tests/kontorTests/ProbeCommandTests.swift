@@ -7,7 +7,6 @@ import FinTSKit
 /// Synthetic shell fixtures for Formals C.5, pp.63–66; D.2, p.87.
 struct ProbeCommandTests {
     private let productID = "TESTPRODUCTID"
-    private let address = "https://fints.testbank.example/"
     private enum FixtureFailure: Error { case noReply }
     private actor Replies {
         let bodies: [Data]
@@ -54,7 +53,7 @@ struct ProbeCommandTests {
     @Test func shortSummaryMatchesExpectedOutput() async {
         await check {
             let bank = Replies(try replies())
-            let output = try await KontorCLI.probe(bankCode: "12345678", url: KontorCLI.bankURL(address),
+            let output = try await KontorCLI.probe(bankCode: "12345678",
                                                   productID: productID, send: { try await bank.send($0) })
             let expected = """
                 anonymous FinTS dialog with bank code 12345678 completed
@@ -72,7 +71,7 @@ struct ProbeCommandTests {
     @Test func summaryDescribesDifferentBankData() async {
         await check {
             let bank = Replies(try replies(bankCode: "87654321"))
-            let output = try await KontorCLI.probe(bankCode: "12345678", url: KontorCLI.bankURL(address),
+            let output = try await KontorCLI.probe(bankCode: "12345678",
                                                   productID: productID, send: { try await bank.send($0) })
             let namesMismatch = output.contains("87654321 (differs from the requested 12345678)")
             #expect(namesMismatch)

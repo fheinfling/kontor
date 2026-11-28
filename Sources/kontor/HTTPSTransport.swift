@@ -15,6 +15,8 @@ struct HTTPSTransport: Sendable, CustomStringConvertible, CustomDebugStringConve
         configuration.timeoutIntervalForResource = 60
         configuration.urlCache = nil
         configuration.urlCredentialStorage = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.waitsForConnectivity = false
         self.url = url

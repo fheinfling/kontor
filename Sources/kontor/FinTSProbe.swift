@@ -32,10 +32,10 @@ extension KontorCLI {
         }
         let transport = try HTTPSTransport(url: url)
         defer { transport.session.finishTasksAndInvalidate() }
-        print(try await probe(bankCode: bankCode, url: url, productID: productID, send: transport.post))
+        print(try await probe(bankCode: bankCode, productID: productID, send: transport.post))
     }
     /// Scrub even bank-controlled display fields and injected transport errors before output.
-    static func probe(bankCode: String, url: URL, productID: String,
+    static func probe(bankCode: String, productID: String,
                       send: AnonymousDialog.Send) async throws(CLIError) -> String {
         func scrub(_ text: String) -> String {
             productID.isEmpty ? text : text.replacingOccurrences(of: productID, with: "<product-id>")

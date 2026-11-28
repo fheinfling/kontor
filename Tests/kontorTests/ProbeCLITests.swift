@@ -83,7 +83,7 @@ struct ProbeCLITests {
 
     @Test func shortHIBPASummaryHasExactOutputAndNoFeedbackText() async { await check {
         let bank = successfulBank()
-        let result = try await KontorCLI.probe(bankCode: "12345678", url: url(), productID: productID,
+        let result = try await KontorCLI.probe(bankCode: "12345678", productID: productID,
                                                send: { try await bank.send($0) })
         let expected = """
             anonymous FinTS dialog with bank code 12345678 completed
@@ -100,7 +100,7 @@ struct ProbeCLITests {
 
     @Test func echoedProductIDIsScrubbedFromEveryOccurrenceInSummary() async { await check {
         let bank = successfulBank(name: "Testbank TESTPRODUCTID TESTPRODUCTID")
-        let result = try await KontorCLI.probe(bankCode: "12345678", url: url(), productID: productID,
+        let result = try await KontorCLI.probe(bankCode: "12345678", productID: productID,
                                                send: { try await bank.send($0) })
         equal(result.contains("Testbank <product-id> <product-id>"), true)
         hidden(result)
@@ -112,7 +112,7 @@ struct ProbeCLITests {
             let bank = Bank([scenario == 0 ? Data("HNHBK:TESTPRODUCTID".utf8)
                              : reply("HIRMG:2:2+9800::FIXTURE-ECHO TESTPRODUCTID'", count: 1, number: 1)])
             do {
-                _ = try await KontorCLI.probe(bankCode: "12345678", url: url(), productID: productID, send: {
+                _ = try await KontorCLI.probe(bankCode: "12345678", productID: productID, send: {
                     if scenario == 2 { throw EchoError() }
                     return try await bank.send($0)
                 })
