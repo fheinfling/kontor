@@ -23,6 +23,7 @@ Licensed for noncommercial use only: see [LICENSE.md](LICENSE.md).
 | Target | Imports | Contents |
 |---|---|---|
 | `KontorCore` | Foundation | models, ledger over the system SQLite, `Connector` and adapter protocols, sync engine, CSV |
+| `FinTSKit` | Foundation | FinTS message parsing, anonymous dialog and public bank parameters; no networking |
 | `KontorApple` | Security, CryptoKit, … | Keychain, field cipher, notifier, launch agent, egress check |
 | `kontor` | all of the above | the command-line tool |
 
@@ -40,6 +41,12 @@ KONTOR_DB=/tmp/test.db .build/debug/kontor accounts
 CSV parser fuzzing runs with libFuzzer on Linux; see [Fuzz/README.md](Fuzz/README.md)
 for the local Docker command and crash replay instructions.
 
+The anonymous probe is `KONTOR_REQUIRE_EGRESS=1 /usr/local/bin/kontor fints probe 12345678 https://fints.testbank.example/` (synthetic example).
+**It sends the Keychain product ID to the URL given; a mistyped host receives it.**
+Use the installed, confined binary and the local bank-host allowlist. Complete the
+[first-contact checks](docs/fints-probe.md), including the confinement curl probe,
+before contacting a bank. The probe uses no customer login and stores no bank data.
+
 ## Install, confined
 The egress allowlist matches the sync by its effective group, so the real installation is a setgid binary (full steps in `scripts/egress/README.md`):
 
@@ -50,7 +57,7 @@ sudo install -m 2755 -o root -g kontor .build/release/kontor /usr/local/bin/kont
 /usr/local/bin/kontor schedule    # launch agent, every 4 hours and at login, running this binary
 ```
 
-`KONTOR_REQUIRE_EGRESS=1` makes `kontor sync` refuse to run connectors unconfined. Once the allowlist is installed, run `/usr/local/bin/kontor schedule --require-egress` to put it in the launch agent's environment. Re-scheduling later keeps it, along with any other `EnvironmentVariables` already in the plist.
+`KONTOR_REQUIRE_EGRESS=1` makes `kontor sync` and `kontor fints probe` refuse to connect unconfined. Once the allowlist is installed, run `/usr/local/bin/kontor schedule --require-egress` to put it in the launch agent's environment. Re-scheduling later keeps it, along with any other `EnvironmentVariables` already in the plist.
 
 Data lives in `~/Library/Application Support/kontor/kontor.db` (mode 0600). Account names,
 providers and masked IBANs; balances; holding names, ISINs, quantities, prices and values;

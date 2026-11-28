@@ -1,0 +1,116 @@
+// Written from the FinTS 3.0 specification (see doc comments); not derived from any other FinTS implementation.
+import Foundation
+
+/// Formals C.3.1.3, pp.53–54. The registration value is only serialized into HKVVB.
+public struct FinTSProduct: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    let id: String, version: String
+    public init(id: String, version: String) throws(FinTSDialogError) {
+        guard (1...25).contains(id.unicodeScalars.count), (1...5).contains(version.unicodeScalars.count),
+              isAN(id), isAN(version), !boundarySpace(id), !boundarySpace(version) else { throw .invalidProduct }
+        self.id = id; self.version = version
+    }
+    public var description: String { "FinTSProduct(<redacted>)" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [:]) }
+}
+public enum DialogStep: Sendable, Equatable { case initialization, end }
+public enum ResponseViolation: Sendable, Equatable {
+    case encrypted, messageNumber, missingReference, referenceMismatch, dialogID, missingBankParameters
+}
+public struct FeedbackCode: Sendable, Equatable, CustomStringConvertible {
+    public let step: DialogStep
+    public let code: String
+    public let segment: String?
+    public var description: String { code + (segment.map { " (\($0))" } ?? "") }
+}
+public struct ProbeResult: Sendable, Equatable, CustomStringConvertible,
+                           CustomDebugStringConvertible, CustomReflectable {
+    public let parameters: BankParameters
+    public let feedback: [FeedbackCode]
+    public var description: String { "ProbeResult(<redacted>)" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [:]) }
+}
+public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertible,
+                              CustomDebugStringConvertible, CustomReflectable {
+    case invalidBankCode, invalidProduct, bodyTooLarge, bodyNotBase64, bodyIsRawFinTS
+    case bankRejected(DialogStep, [FeedbackCode])
+    case unexpectedResponse(DialogStep, ResponseViolation)
+    case bankParameters(FinTSError)
+    public var description: String {
+        switch self {
+        case .invalidBankCode: "bank code must be exactly 8 ASCII digits"
+        case .invalidProduct:
+            "invalid FinTS product ID or version: require 1–25 / 1–5 Latin-1 characters, "
+                + "no line breaks or boundary spaces"
+        case .bodyTooLarge: "bank response exceeds \(FinTSHTTPBody.maximumBytes) bytes"
+        case .bodyNotBase64: "bank response is not base64; the HTTPS body-encoding assumption did not hold"
+        case .bodyIsRawFinTS: "bank response is an unencoded FinTS message; the HTTPS base64 assumption did not hold"
+        case .bankRejected(let step, let codes):
+            "bank rejected dialog \(step): \(codes.map(\.description).joined(separator: ", "))"
+        case .unexpectedResponse(let step, let violation): "unexpected bank response to dialog \(step): \(violation)"
+        case .bankParameters(let error): "dialog completed, but the bank parameters are unreadable: \(error)"
+        }
+    }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [:]) }
+}
+/// Formals C.5, pp.63–66; PIN/TAN pp.46, 64–66. No retry or version fallback.
+/// A terminal failure leaves any open anonymous dialog to time out at the bank.
+/// Aborts with versions other than 300 fail in message parsing (Formals B.7.6, pp.39–40).
+public enum AnonymousDialog {
+    public typealias Send = @Sendable (Data) async throws -> Data
+    public static func validateBankCode(_ bankCode: String) throws(FinTSDialogError) {
+        guard bankCode.utf8.count == 8, isDigits(bankCode) else { throw .invalidBankCode }
+    }
+    public static func run(bankCode: String, product: FinTSProduct, send: Send) async throws -> ProbeResult {
+        try validateBankCode(bankCode)
+        let initial = FinTSMessage(dialogID: "0", messageNumber: 1, segments: [
+            Segment(id: "HKIDN", number: 2, version: 2, elements: [
+                [.text("280"), .text(bankCode)], [.text("9999999999")], [.text("0")], [.text("0")]
+            ]),
+            Segment(id: "HKVVB", number: 3, version: 3,
+                    elements: ["0", "0", "0", product.id, product.version].map { [.text($0)] }),
+            Segment(id: "HKTAN", number: 4, version: 7, elements: [[.text("4")], [.text("HKIDN")]])
+        ])
+        let (reply, initCodes) = try await exchange(initial, step: .initialization, send: send)
+        guard reply.segments.filter({ $0.id == "HIBPA" }).count == 1
+        else { throw FinTSDialogError.unexpectedResponse(.initialization, .missingBankParameters) }
+        let end = FinTSMessage(dialogID: reply.dialogID, messageNumber: 2, segments: [
+            Segment(id: "HKEND", number: 2, version: 1, elements: [[.text(reply.dialogID)]])
+        ])
+        let (_, endCodes) = try await exchange(end, step: .end, send: send)
+        do {
+            return ProbeResult(parameters: try BankParameters(segments: reply.segments), feedback: initCodes + endCodes)
+        } catch { throw FinTSDialogError.bankParameters(error) }
+    }
+    private static func exchange(_ request: FinTSMessage, step: DialogStep, send: Send) async throws
+        -> (FinTSMessage, [FeedbackCode]) {
+        let body = try await send(FinTSHTTPBody.encode(request.serialized()))
+        let reply = try FinTSMessage(parsing: FinTSHTTPBody.decode(body))
+        guard reply.encryptionHeader == nil, !reply.segments.contains(where: { ["HNSHK", "HNSHA"].contains($0.id) })
+        else { throw FinTSDialogError.unexpectedResponse(step, .encrypted) }
+        let feedback = try reply.feedback()
+        let codes = feedback.map { entry in
+            var segment: String?
+            if case .segment(let number) = entry.scope {
+                segment = request.segments.first { $0.number == number }?.id ?? "segment \(number)"
+            }
+            return FeedbackCode(step: step, code: entry.code, segment: segment)
+        }
+        guard !feedback.contains(where: { $0.kind == .error })
+        else { throw FinTSDialogError.bankRejected(step, codes) }
+        guard reply.messageNumber == request.messageNumber
+        else { throw FinTSDialogError.unexpectedResponse(step, .messageNumber) }
+        guard let reference = reply.reference
+        else { throw FinTSDialogError.unexpectedResponse(step, .missingReference) }
+        guard reference.messageNumber == request.messageNumber, reference.dialogID == reply.dialogID
+        else { throw FinTSDialogError.unexpectedResponse(step, .referenceMismatch) }
+        // Formals F, pp.115, 117.
+        guard step != .initialization || reply.dialogID != "0"
+        else { throw FinTSDialogError.unexpectedResponse(step, .dialogID) }
+        guard step != .end || reply.dialogID == request.dialogID
+        else { throw FinTSDialogError.unexpectedResponse(step, .dialogID) }
+        return (reply, codes)
+    }
+}
