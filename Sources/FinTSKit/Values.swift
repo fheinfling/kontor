@@ -63,6 +63,8 @@ extension Segment {
     public func an(_ element: Int, _ component: Int = 1) throws(FinTSError) -> String? {
         try read(element, component, .an) { isAN($0) ? $0 : nil }
     }
+    /// Returns received text verbatim, including NUL, C0, DEL and C1 characters (receive allowlist).
+    /// Never use it for a field the client interprets or echoes back; use a strict typed reader instead.
     public func txt(_ element: Int, _ component: Int = 1) throws(FinTSError) -> String? {
         try read(element, component, .txt, verbatim: true) { $0 }
     }
