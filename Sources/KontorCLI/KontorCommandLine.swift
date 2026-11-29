@@ -29,7 +29,7 @@ public enum KontorCommandLine {
     /// Runs one invocation and returns its exit status. `arguments` excludes the program name. `sync` calls
     /// `connectors` with the Keychain store, in which each connector looks up its own secrets.
     public static func run(
-        arguments: [String], connectors: @Sendable (any SecretStore) -> [any Connector]
+        arguments: [String], connectors: sending (any SecretStore) -> [any Connector]
     ) async -> Int32 {
         let secrets = KeychainSecretStore()
         return await run(arguments: arguments, connectors: { connectors(secrets) },
@@ -103,6 +103,11 @@ public enum KontorCommandLine {
             )
         case "sync":
             var selected = connectors()
+            // Connectors sharing a connection ID would share cursors and accounts and silently lose history.
+            // The message names no ID, since IDs may name providers.
+            guard Set(selected.map(\.connectionID)).count == selected.count else {
+                throw CLIError.failed("refusing to sync: two connectors share a connection ID")
+            }
             guard !selected.isEmpty else {
                 print("no connectors are built yet.")
                 return 0

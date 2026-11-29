@@ -57,3 +57,19 @@ private struct FakeConnector: Connector {
     #expect(accounts.first?.balance == Decimal(1234))
     #expect(try await ledger.recentSyncRuns().map(\.ok) == [true])
 }
+
+@Test func syncRefusesConnectorsSharingAConnectionID() async throws {
+    let path = FileManager.default.temporaryDirectory
+        .appendingPathComponent("kontor-\(UUID().uuidString)/kontor.db").path
+    defer { try? FileManager.default.removeItem(atPath: (path as NSString).deletingLastPathComponent) }
+
+    let status = await KontorCommandLine.run(
+        arguments: ["sync"], connectors: { [FakeConnector(), FakeConnector()] },
+        openLedger: { try Ledger(path: path, cipher: TestFieldCipher()) }
+    )
+
+    #expect(status == 1)
+    let ledger = try Ledger(path: path, cipher: TestFieldCipher())
+    #expect(try await ledger.accounts().isEmpty)
+    #expect(try await ledger.recentSyncRuns().isEmpty)
+}

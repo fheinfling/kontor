@@ -11,12 +11,12 @@
 - Review loop before PR: `code_quality/scripts/review_loop.sh --intent "<task>"`
 
 ## Where the code misleads
-- `Package.swift` wraps `KontorApple`, `KontorCLI` and the `kontor` executable in `#if canImport(Darwin)`. On Linux those targets don't exist; that is deliberate, so the core's Linux build is a tripwire against Apple imports.
+- `Package.swift` wraps `KontorApple`, `KontorCLI` and the `kontor` executable in `#if canImport(Darwin)`. On Linux those targets don't exist; that is deliberate, so the core's Linux build is a tripwire against Apple imports. `KontorCLI` is gated only because it depends on `KontorApple`; it imports no Apple framework itself.
 - `OSAScriptNotifier` and `LaunchAgentScheduler` are command-line stand-ins for `UserNotifications` and `SMAppService`, which need an app bundle. There is no GUI in this repo (owner decision); don't extend them.
 - `Database` is not thread-safe and is not `Sendable`. Only the `Ledger` actor owns one. Don't hand it out.
 
 ## Decisions not visible in the code
-- Zero package dependencies, ever. `scripts/check-no-dependencies.sh` enforces it. Apple frameworks are allowed only in `Sources/KontorApple`, `Sources/KontorCLI` and `Sources/kontor`.
+- Zero package dependencies, ever. `scripts/check-no-dependencies.sh` enforces it. Apple frameworks are allowed only in `Sources/KontorApple` and `Sources/kontor`; `KontorCLI` reaches them through `KontorApple` adapters.
 - No payment code, ever. When FinTSKit is added, it implements read segments only. kontor reads accounts; it never moves money.
 - Secrets live only in the Keychain, through `SecretStore`. When connectors are added, they receive the store, not the secret, and look up their own key at run time.
 - Amounts are `Decimal`, stored as text. Dates are ISO 8601 strings in UTC. Both choices are so SQLite never rounds money or shifts a booking day.
@@ -27,7 +27,7 @@
 - Until the first release, the schema is a single create script. A schema change edits it and bumps `user_version`; older files are refused, never misread. Real migrations return with the first release.
 - The `v1:` prefix is reserved for envelopes; invalid envelopes fail closed. Retain the key for retained encrypted copies.
 - Every record has a stable `externalID`; the ledger upserts on it so a re-run never duplicates. Some providers change amounts after booking, so `SyncEngine` re-fetches a 14-day overlap.
-- Provider-specific connectors live outside this public repo, in a private package that builds its own `kontor` on `KontorCLI` and registers them through `KontorCommandLine.run(arguments:connectors:)`. This repo contains only open standards (FinTS) and registers no connectors.
+- Provider-specific connectors live outside this public repo, in a private package that builds its own `kontor` on `KontorCLI` and registers them through `KontorCommandLine.run(arguments:connectors:)`. Its executable target must not be named `kontor` (SwiftPM target names are unique across the package graph); give the target another name and declare `.executable(name: "kontor", targets: [<that target>])`. This repo contains only open standards (FinTS) and registers no connectors.
 - When connectors are added, their errors must be `ConnectorError` cases. `needsUserAction` is the one that reaches the user as a notification (a bank's app approval, a broker's CSV export, an expired consent).
 - The egress allowlist (`scripts/egress/`) must be in place before the first real credential goes into the Keychain.
 - The plan and the reasoning behind the connector choices are kept outside this repo. python-fints may be kept under `reference/` as a test oracle, never built into the product.

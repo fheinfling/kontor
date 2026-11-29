@@ -3,7 +3,7 @@ import PackageDescription
 
 // Rule: this package has no dependencies. CI fails if `dependencies` is ever non-empty.
 // Rule: KontorCore and FinTSKit import Foundation only, so they build on Linux.
-//       Apple frameworks live in KontorApple, KontorCLI and kontor, which only exist on Darwin.
+//       Apple frameworks live in KontorApple and kontor. Those and KontorCLI, which uses KontorApple, only exist on Darwin.
 
 var targets: [Target] = [
     .systemLibrary(
@@ -34,6 +34,8 @@ targets += [
 ]
 products += [
     // A private package builds its own `kontor` executable on this library and registers its connectors.
+    // Its executable target needs a name other than `kontor` (target names are unique across the package graph),
+    // exposed as `.executable(name: "kontor", targets: [<that target>])`.
     .library(name: "KontorCLI", targets: ["KontorCLI"]),
     .executable(name: "kontor", targets: ["kontor"]),
 ]
