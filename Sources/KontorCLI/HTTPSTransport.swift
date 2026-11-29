@@ -26,7 +26,7 @@ struct HTTPSTransport: Sendable, CustomStringConvertible, CustomDebugStringConve
         var request = URLRequest(url: url)
         request.httpMethod = "POST"; request.httpBody = body
         request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-        request.setValue("kontor/\(KontorCLI.fintsProductVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("kontor/\(KontorCommandLine.fintsProductVersion)", forHTTPHeaderField: "User-Agent")
         request.setValue("en", forHTTPHeaderField: "Accept-Language")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         do {

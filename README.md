@@ -25,9 +25,12 @@ Licensed for noncommercial use only: see [LICENSE.md](LICENSE.md).
 | `KontorCore` | Foundation | models, ledger over the system SQLite, `Connector` and adapter protocols, sync engine, CSV |
 | `FinTSKit` | Foundation | FinTS message parsing, anonymous dialog and public bank parameters; no networking |
 | `KontorApple` | Security, CryptoKit, … | Keychain, field cipher, notifier, launch agent, egress check |
-| `kontor` | all of the above | the command-line tool |
+| `KontorCLI` | all of the above | the command-line tool as a library: `KontorCommandLine.run(arguments:connectors:)` |
+| `kontor` | `KontorCLI` | the executable; registers no connectors |
 
-Connectors arrive one per source, in the PR that implements them.
+Provider-specific connectors are not part of this repository. A separate private package builds its own
+`kontor` on the `KontorCLI` library and passes its connectors to `KontorCommandLine.run`; this repository
+contains only open standards (FinTS).
 
 ## Use
 ```sh
@@ -76,7 +79,7 @@ command-line build cannot use the data-protection Keychain (it needs a signed ap
 entitlements; an ad-hoc-signed binary gets `errSecMissingEntitlement`), so the item lives in
 the file-based login keychain: its access list names the kontor binary, but it is **not**
 device-bound. A copy of the login keychain file plus its password exposes the key. The
-`ThisDeviceOnly` accessibility class takes effect once the app shell moves the item to the
+`ThisDeviceOnly` accessibility class takes effect once a signed binary moves the item to the
 data-protection Keychain, a known follow-up that must preserve the existing key. Losing the
 Keychain item makes encrypted data unreadable. Processes that can obtain this key can decrypt
 the data.

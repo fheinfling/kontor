@@ -12,6 +12,13 @@ public struct AccountUpsertResult: Sendable, Equatable {
     public var newExternalIDs: [String]
 }
 
+/// Refusals never echo the value: the kind column is plaintext, and this check keeps arbitrary text out of it.
+enum LedgerError: Error, CustomStringConvertible {
+    case invalidConnectionKind
+
+    var description: String { "connection kind must be 1-32 characters of a-z, 0-9, _ or -" }
+}
+
 /// The single writer to the kontor database. All connectors' records go through here.
 public actor Ledger {
     private let db: Database
@@ -36,6 +43,7 @@ public actor Ledger {
     // MARK: - Connections
 
     public func upsertConnection(id: String, kind: ConnectionKind) throws {
+        guard kind.isStorable else { throw LedgerError.invalidConnectionKind }
         try db.run(
             """
             INSERT INTO connection (id, kind) VALUES (?, ?)

@@ -25,7 +25,7 @@ private func holding(_ name: String, at: Date, quantity: Int = 1) -> HoldingReco
 
 @Test func upsertAccountsIsIdempotentAndReportsNewOnes() async throws {
     let ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
-    try await ledger.upsertConnection(id: "test", kind: .exchange)
+    try await ledger.upsertConnection(id: "test", kind: .test)
     let first = try await ledger.upsertAccounts(connectionID: "test", sampleAccounts())
     let second = try await ledger.upsertAccounts(connectionID: "test", sampleAccounts())
     #expect(first.ids == second.ids)
@@ -39,7 +39,7 @@ private func holding(_ name: String, at: Date, quantity: Int = 1) -> HoldingReco
 
 @Test func latestBalanceWinsAndHistoryIsKept() async throws {
     let ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
-    try await ledger.upsertConnection(id: "test", kind: .exchange)
+    try await ledger.upsertConnection(id: "test", kind: .test)
     try await ledger.upsertAccounts(connectionID: "test", sampleAccounts())
     let earlier = Date(timeIntervalSince1970: 1_700_000_000)
     let later = earlier.addingTimeInterval(3600)
@@ -59,7 +59,7 @@ private func holding(_ name: String, at: Date, quantity: Int = 1) -> HoldingReco
 
 @Test func oneBalancePerAccountPerRun() async throws {
     let ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
-    try await ledger.upsertConnection(id: "test", kind: .exchange)
+    try await ledger.upsertConnection(id: "test", kind: .test)
     try await ledger.upsertAccounts(connectionID: "test", sampleAccounts())
     let run = try await ledger.startSyncRun(connectionID: "test")
     let at = Date(timeIntervalSince1970: 1_700_000_000)
@@ -75,7 +75,7 @@ private func holding(_ name: String, at: Date, quantity: Int = 1) -> HoldingReco
 
 @Test func emptiedDepotShowsNoHoldings() async throws {
     let ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
-    try await ledger.upsertConnection(id: "test", kind: .exchange)
+    try await ledger.upsertConnection(id: "test", kind: .test)
     let ids = try await ledger.upsertAccounts(connectionID: "test", sampleAccounts()).ids
     let depot = ids["depot"]!
     #expect(try await ledger.latestHoldings(accountID: depot).isEmpty)
@@ -91,7 +91,7 @@ private func holding(_ name: String, at: Date, quantity: Int = 1) -> HoldingReco
 
 @Test func holdingsWithTheSameProviderTimestampAreNotMerged() async throws {
     let ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
-    try await ledger.upsertConnection(id: "test", kind: .exchange)
+    try await ledger.upsertConnection(id: "test", kind: .test)
     let depot = try await ledger.upsertAccounts(connectionID: "test", sampleAccounts()).ids["depot"]!
     // A provider stamps holdings with its valuation time; two runs four hours apart see the same stamp.
     let valuation = Date(timeIntervalSince1970: 1_700_000_000)
@@ -106,7 +106,7 @@ private func holding(_ name: String, at: Date, quantity: Int = 1) -> HoldingReco
 
 @Test func transactionsUpsertOnExternalID() async throws {
     let ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
-    try await ledger.upsertConnection(id: "test", kind: .exchange)
+    try await ledger.upsertConnection(id: "test", kind: .test)
     try await ledger.upsertAccounts(connectionID: "test", sampleAccounts())
     let at = Date(timeIntervalSince1970: 1_700_000_000)
     let original = TransactionRecord(
@@ -122,7 +122,7 @@ private func holding(_ name: String, at: Date, quantity: Int = 1) -> HoldingReco
 
 @Test func cursorsRoundTripPerStream() async throws {
     let ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
-    try await ledger.upsertConnection(id: "test", kind: .exchange)
+    try await ledger.upsertConnection(id: "test", kind: .test)
     #expect(try await ledger.cursor(connectionID: "test", stream: .transactions) == nil)
     let at = Date(timeIntervalSince1970: 1_700_000_000)
     try await ledger.setCursor(connectionID: "test", stream: .transactions, value: at)
@@ -132,7 +132,7 @@ private func holding(_ name: String, at: Date, quantity: Int = 1) -> HoldingReco
 
 @Test func unknownAccountsAreSkippedNotStored() async throws {
     let ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
-    try await ledger.upsertConnection(id: "test", kind: .exchange)
+    try await ledger.upsertConnection(id: "test", kind: .test)
     try await ledger.upsertAccounts(connectionID: "test", sampleAccounts())
     let run = try await ledger.startSyncRun(connectionID: "test")
     let stored = try await ledger.recordBalances(connectionID: "test", runID: run, [
@@ -143,7 +143,7 @@ private func holding(_ name: String, at: Date, quantity: Int = 1) -> HoldingReco
 
 @Test func syncRunsAreRecorded() async throws {
     let ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
-    try await ledger.upsertConnection(id: "test", kind: .exchange)
+    try await ledger.upsertConnection(id: "test", kind: .test)
     let id = try await ledger.startSyncRun(connectionID: "test")
     try await ledger.finishSyncRun(id: id, ok: false, accounts: 0, rows: 0, error: "boom")
     let runs = try await ledger.recentSyncRuns()
@@ -158,6 +158,18 @@ private func holding(_ name: String, at: Date, quantity: Int = 1) -> HoldingReco
         for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: name + suffix) }
     }
     let ledger = try Ledger(path: name, cipher: TestFieldCipher())
-    try await ledger.upsertConnection(id: "test", kind: .exchange)
+    try await ledger.upsertConnection(id: "test", kind: .test)
     #expect(FileManager.default.fileExists(atPath: name))
+}
+
+@Test func upsertConnectionStoresOnlyShortLowercaseKinds() async throws {
+    let ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
+    for raw in ["test", "a", "test_kind-2", String(repeating: "k", count: 32)] {
+        try await ledger.upsertConnection(id: "test", kind: ConnectionKind(rawValue: raw))
+    }
+    for raw in ["", "Test", "test kind", "test.kind", "tëst", String(repeating: "k", count: 33)] {
+        await #expect(throws: LedgerError.self) {
+            try await ledger.upsertConnection(id: "test", kind: ConnectionKind(rawValue: raw))
+        }
+    }
 }

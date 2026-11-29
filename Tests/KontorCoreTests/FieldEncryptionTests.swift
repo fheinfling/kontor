@@ -32,7 +32,7 @@ private struct Fixture {
 
     func write() async throws {
         let ledger = try Ledger(path: path, cipher: TestFieldCipher())
-        try await ledger.upsertConnection(id: "test", kind: .exchange)
+        try await ledger.upsertConnection(id: "test", kind: .test)
         try await ledger.upsertAccounts(connectionID: "test", [Self.account])
         let run = try await ledger.startSyncRun(connectionID: "test", at: Self.at)
         try await ledger.recordBalances(connectionID: "test", runID: run, [
@@ -126,7 +126,7 @@ private struct Fixture {
     let fixture = Fixture()
     defer { fixture.remove() }
     let ledger = try Ledger(path: fixture.path, cipher: TestFieldCipher())
-    try await ledger.upsertConnection(id: "test", kind: .exchange)
+    try await ledger.upsertConnection(id: "test", kind: .test)
     let records = [
         AccountRecord(externalID: "z", provider: "B", kind: .current, name: "A", currency: "EUR"),
         AccountRecord(externalID: "p", provider: "A", kind: .depot, name: "A", currency: "EUR", isPortfolio: true),

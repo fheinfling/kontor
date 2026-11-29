@@ -4,7 +4,7 @@ import FinTSKit
 import KontorApple
 import KontorCore
 
-extension KontorCLI {
+extension KontorCommandLine {
     static let fintsProductIDKey = "fints.product-id"
     static let fintsProductVersion = "0.1" // Formals C.3.1.3, p.53.
     static func bankURL(_ text: String) throws(CLIError) -> URL {

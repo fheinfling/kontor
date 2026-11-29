@@ -58,7 +58,7 @@ func unsupportedSchemaIsRefusedAndDataKept(version: Int) throws {
     _ = try Ledger(path: path, cipher: TestFieldCipher())
     let writer = try Database(path: path)
     try writer.transaction {
-        try writer.run("INSERT INTO connection (id, kind) VALUES ('test', 'exchange')")
+        try writer.run("INSERT INTO connection (id, kind) VALUES ('test', 'test')")
         _ = try Ledger(path: path, cipher: TestFieldCipher())
     }
 }

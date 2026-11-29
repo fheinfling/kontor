@@ -36,7 +36,7 @@ private final class Script: @unchecked Sendable {
 
 private struct FakeConnector: Connector {
     let connectionID = "fake"
-    let kind = ConnectionKind.exchange
+    let kind = ConnectionKind.test
     var failWith: ConnectorError? = nil
     var script: Script
 

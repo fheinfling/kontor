@@ -1,7 +1,7 @@
 // Written from the FinTS 3.0 specification (see doc comments); not derived from any other FinTS implementation.
 import Foundation
 import Testing
-@testable import kontor
+@testable import KontorCLI
 
 private final class ProbeProtocolState: @unchecked Sendable {
     enum Response: Sendable {
