@@ -49,7 +49,10 @@ families       = ["claude"]
 # second family is spent where the risk warrants it: mixing families found 56.7% of
 # planted errors vs 42.7% for two same-model reviews (Song, Oct 2026). Set this to
 # ["claude"] if you have no Codex access; Tier 2 then relies on execution verification.
-deep_families  = ["claude", "codex"]
+# TEMPORARY (since 2026-11-29): the second family is unavailable, so deep review runs Claude-only
+# and Tier 2 relies on execution verification (tests on macOS + Linux, fuzzing). Revert to
+# ["claude", "codex"] as soon as Codex is available again.
+deep_families  = ["claude"]
 # Who verifies each finding: "claude", "codex", or "other" (the family that did not
 # find it). Default "claude": in the only published head-to-head (Xiang et al., Jul
 # 2026, older models, no test execution) Claude reviewing Codex helped and Codex
