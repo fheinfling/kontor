@@ -34,9 +34,10 @@ Connectors arrive one per source, in the PR that implements them.
 swift build
 swift test
 .build/debug/kontor accounts
-.build/debug/kontor sync          # no connectors are built yet; exits 0
+.build/debug/kontor sync
 KONTOR_DB=/tmp/test.db .build/debug/kontor accounts
 ```
+No connectors are built yet, so `sync` exits 0 without contacting anything.
 
 CSV parser fuzzing runs with libFuzzer on Linux; see [Fuzz/README.md](Fuzz/README.md)
 for the local Docker command and crash replay instructions.
@@ -53,9 +54,10 @@ The egress allowlist matches the sync by its effective group, so the real instal
 ```sh
 swift build -c release
 sudo install -m 2755 -o root -g kontor .build/release/kontor /usr/local/bin/kontor
-/usr/local/bin/kontor egress      # confined: effective group 'kontor', the pf allowlist applies
-/usr/local/bin/kontor schedule    # launch agent, every 4 hours and at login, running this binary
+/usr/local/bin/kontor egress
+/usr/local/bin/kontor schedule
 ```
+`kontor egress` prints `confined: effective group 'kontor'` when the pf allowlist applies. `kontor schedule` registers a launch agent that runs this binary every 4 hours and at login.
 
 `KONTOR_REQUIRE_EGRESS=1` makes `kontor sync` and `kontor fints probe` refuse to connect unconfined. Once the allowlist is installed, run `/usr/local/bin/kontor schedule --require-egress` to put it in the launch agent's environment. Re-scheduling later keeps it, along with any other `EnvironmentVariables` already in the plist.
 

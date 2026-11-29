@@ -17,8 +17,9 @@ Why a group and not a separate user: the sync has to run as you, because the Key
    ```sh
    swift build -c release
    sudo install -m 2755 -o root -g kontor .build/release/kontor /usr/local/bin/kontor
-   /usr/local/bin/kontor egress        # prints "confined: effective group 'kontor', ..."
+   /usr/local/bin/kontor egress
    ```
+   The last command prints `confined: effective group 'kontor', ...`.
    After every rebuild, repeat the `install` line. A build run straight from `.build/` is **not** confined; `kontor sync` prints a warning then, and refuses with `KONTOR_REQUIRE_EGRESS=1`.
 3. Install the anchor and the hosts template, then edit the local `/etc/pf.anchors/kontor.hosts` before loading the rules. Add your own providers' API hostnames, one per line, without a URL scheme or path: for a FinTS bank, use its FinTS server from the FinTS bank list; for an exchange's read-only API, use its API host. The shipped template contains comments only, so no provider traffic is allowed until the local file is populated. Keep actual provider hosts out of the repository. The local file is the only copy of your hosts, so the template is copied only when no local file exists yet; re-running this step (for example after a change to `kontor.pf.conf`) keeps your edited list.
 
@@ -29,12 +30,13 @@ Why a group and not a separate user: the sync has to run as you, because the Key
    sudo sh -c 'grep -q "anchor \"kontor\"" /etc/pf.conf || printf "\nanchor \"kontor\"\nload anchor \"kontor\" from \"/etc/pf.anchors/kontor\"\n" >> /etc/pf.conf'
    sudo pfctl -f /etc/pf.conf
    sudo pfctl -e
-   sudo pfctl -a kontor -sr            # shows the two rules
-   sudo pfctl -a kontor -t kontor_allow -T show   # shows the resolved provider addresses
+   sudo pfctl -a kontor -sr
+   sudo pfctl -a kontor -t kontor_allow -T show
    ```
+   The last two commands show the anchor's two rules and the resolved provider addresses.
 4. Check from the confined binary: `/usr/local/bin/kontor egress` says confined. Then smoke-test the rules with the small TCP connect tester below. A setgid copy of Apple's `/usr/bin/curl` does not work on current macOS: platform binaries may be killed with SIGKILL (`Killed: 9`) when run setgid from another location. That is not evidence of filtering.
 
-   Run from the repository root. Choose a host from your local allowlist; `example.com` must not be allowlisted. The tester resolves the hostname and tries each address on port 443 until one connects, with a five-second timeout per address. It tests TCP only, without TLS or HTTP. Exit codes are **0** connected, **1** blocked/unreachable, **2** usage, **3** DNS failure. The subshell stops on an unexpected result and removes the temporary files on exit:
+   Run from the repository root. Choose a host from your local allowlist; `example.com` must not be allowlisted. The tester resolves the hostname and tries each address on port 443 until one connects, with a five-second timeout per address. It tests TCP only, without TLS or HTTP. Exit codes are **0** connected, **1** blocked/unreachable, **2** usage, **3** DNS failure. The subshell prints each check before running it, stops on an unexpected result and removes the temporary files on exit. The snippets on this page contain no `#` comments, so they paste unchanged into zsh, bash or sh:
 
    ```sh
    (
@@ -44,8 +46,10 @@ Why a group and not a separate user: the sync has to run as you, because the Key
      clang -O2 -o "$probe_dir/connect-probe" scripts/egress/connect-probe.c
      printf 'Enter a hostname from /etc/pf.anchors/kontor.hosts: '
      read -r allowed_host
-     "$probe_dir/connect-probe" example.com       # unconfined: must exit 0
-     "$probe_dir/connect-probe" "$allowed_host"   # unconfined: must exit 0
+     printf 'Unconfined example.com (must exit 0)\n'
+     "$probe_dir/connect-probe" example.com
+     printf 'Unconfined %s (must exit 0)\n' "$allowed_host"
+     "$probe_dir/connect-probe" "$allowed_host"
 
      sudo install -m 2755 -o root -g kontor "$probe_dir/connect-probe" /usr/local/bin/kontor-connect-probe
      trap 'sudo rm -f /usr/local/bin/kontor-connect-probe; rm -rf "$probe_dir"' EXIT
@@ -53,7 +57,8 @@ Why a group and not a separate user: the sync has to run as you, because the Key
      /usr/local/bin/kontor-connect-probe example.com || blocked_status=$?
      printf 'Confined example.com exit: %s (must be 1)\n' "$blocked_status"
      test "$blocked_status" -eq 1
-     /usr/local/bin/kontor-connect-probe "$allowed_host"   # confined: must exit 0
+     printf 'Confined %s (must exit 0)\n' "$allowed_host"
+     /usr/local/bin/kontor-connect-probe "$allowed_host"
      sudo rm /usr/local/bin/kontor-connect-probe
      trap 'rm -rf "$probe_dir"' EXIT
      printf 'TCP allowlist smoke test passed.\n'
