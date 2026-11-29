@@ -79,7 +79,5 @@ Keep bank names, codes, URLs, output, and registration details outside this publ
 repository and its PRs. Before starting a later change or the login design, record A1–A3,
 HKTAN v7 acceptance, and any charset failure privately. The public record should
 state only whether one anonymous bank probe passed and its date. The confinement
-check (egress step 4) passed on the target Mac on 2026-11-29. A first anonymous probe
-on the same day confirmed the HTTPS transport and base64 framing; it ended with the
-bank's refusal of a not-yet-activated product registration, so no complete probe
+check (egress step 4) passed on the target Mac on 2026-11-29. No anonymous bank probe
 has passed yet.
