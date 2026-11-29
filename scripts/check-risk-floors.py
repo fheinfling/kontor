@@ -19,6 +19,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 EXPECTED = {
     # Operational docs and data: root-run setup steps, the pf hosts list.
     "scripts/egress/README.md": (2, True),
+    "scripts/egress/connect-probe.c": (2, True),
     "scripts/egress/kontor.hosts": (2, True),
     "scripts/egress/hosts.txt": (2, True),
     "README.md": (2, True),
