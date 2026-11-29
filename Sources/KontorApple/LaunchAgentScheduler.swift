@@ -4,7 +4,7 @@ import KontorCore
 /// A per-user launchd agent that runs `kontor sync` on an interval and at login.
 ///
 /// `SMAppService` needs an app bundle, so the CLI writes a plist to `~/Library/LaunchAgents`
-/// and registers it with `launchctl`. The app shell switches to `SMAppService.agent(plistName:)`.
+/// and registers it with `launchctl`.
 public struct LaunchAgentScheduler: Scheduler {
     public let label: String
     public let executable: URL

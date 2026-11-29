@@ -3,8 +3,16 @@ import Foundation
 // Plain values. Connectors produce these; the ledger stores them.
 // Nothing in here may import anything but Foundation.
 
-public enum ConnectionKind: String, Codable, Sendable, CaseIterable {
-    case exchange
+/// What kind of source a connection is. Connectors outside this package define their own kinds.
+/// The ledger stores it in plaintext and accepts only 1–32 characters of a–z, 0–9, `_` and `-`.
+public struct ConnectionKind: RawRepresentable, Hashable, Codable, Sendable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    var isStorable: Bool {
+        let allowed = Set("abcdefghijklmnopqrstuvwxyz0123456789_-".utf8)
+        return (1...32).contains(rawValue.utf8.count) && rawValue.utf8.allSatisfy(allowed.contains)
+    }
 }
 
 public enum AccountKind: String, Codable, Sendable, CaseIterable {

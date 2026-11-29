@@ -4,7 +4,6 @@ import KontorCore
 /// Posts a macOS notification from a command-line process.
 ///
 /// `UserNotifications` needs an app bundle, so the CLI goes through `osascript`, an Apple tool.
-/// The app shell (`KontorApp`) replaces this with `UNUserNotificationCenter`.
 public struct OSAScriptNotifier: Notifier {
     public init() {}
 

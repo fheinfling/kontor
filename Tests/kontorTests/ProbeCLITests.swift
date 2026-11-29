@@ -2,7 +2,7 @@
 import Foundation
 import Testing
 import FinTSKit
-@testable import kontor
+@testable import KontorCLI
 
 /// Protocol fixtures: Formals pp.23–24, 63–66, 87, 115, 128; PIN/TAN pp.45–46, 64–66.
 /// URL, egress, output and transport assertions are the probe's application policy.
@@ -65,13 +65,13 @@ struct ProbeCLITests {
     @Test func validatesURLsWithoutNormalizingTheEndpoint() async { await check {
         for value in [endpoint, "https://fints.testbank.example:443/fints",
                       "https://fints.testbank.example/fints/path?mode=probe&value=a%2Bb"] {
-            equal(try KontorCLI.bankURL(value).absoluteString, value)
+            equal(try KontorCommandLine.bankURL(value).absoluteString, value)
         }
         for value in ["http://fints.testbank.example/", "ftp://fints.testbank.example/", "https:///x",
                       "https://testuser:testuser@fints.testbank.example/", endpoint + "#fragment",
                       "https://fints.testbank.example:7000/", "fints.testbank.example"] {
             do {
-                _ = try KontorCLI.bankURL(value)
+                _ = try KontorCommandLine.bankURL(value)
                 Issue.record("Expected URL usage error")
             } catch let error as CLIError {
                 guard case .usage(let text) = error else { Issue.record("Expected URL usage error"); continue }
@@ -83,7 +83,7 @@ struct ProbeCLITests {
 
     @Test func shortHIBPASummaryHasExactOutputAndNoFeedbackText() async { await check {
         let bank = successfulBank()
-        let result = try await KontorCLI.probe(bankCode: "12345678", productID: productID,
+        let result = try await KontorCommandLine.probe(bankCode: "12345678", productID: productID,
                                                send: { try await bank.send($0) })
         let expected = """
             anonymous FinTS dialog with bank code 12345678 completed
@@ -100,7 +100,7 @@ struct ProbeCLITests {
 
     @Test func echoedProductIDIsScrubbedFromEveryOccurrenceInSummary() async { await check {
         let bank = successfulBank(name: "Testbank TESTPRODUCTID TESTPRODUCTID")
-        let result = try await KontorCLI.probe(bankCode: "12345678", productID: productID,
+        let result = try await KontorCommandLine.probe(bankCode: "12345678", productID: productID,
                                                send: { try await bank.send($0) })
         equal(result.contains("Testbank <product-id> <product-id>"), true)
         hidden(result)
@@ -112,7 +112,7 @@ struct ProbeCLITests {
             let bank = Bank([scenario == 0 ? Data("HNHBK:TESTPRODUCTID".utf8)
                              : reply("HIRMG:2:2+9800::FIXTURE-ECHO TESTPRODUCTID'", count: 1, number: 1)])
             do {
-                _ = try await KontorCLI.probe(bankCode: "12345678", productID: productID, send: {
+                _ = try await KontorCommandLine.probe(bankCode: "12345678", productID: productID, send: {
                     if scenario == 2 { throw EchoError() }
                     return try await bank.send($0)
                 })
@@ -137,14 +137,14 @@ struct ProbeCLITests {
         let wire = Data((prefix + String(repeating: "0", count: 12 - size.count) + size + tail).utf8)
         let bank = Bank([wire.base64EncodedData()])
         do {
-            _ = try await KontorCLI.probe(bankCode: "12345678", productID: productID, send: {
+            _ = try await KontorCommandLine.probe(bankCode: "12345678", productID: productID, send: {
                 let request = try FinTSMessage(parsing: FinTSHTTPBody.decode($0))
                 equal(request.segments.map(\.id), ["HKIDN", "HKVVB", "HKTAN"])
                 return try await bank.send($0)
             })
             Issue.record("Expected failed probe")
         } catch let error as CLIError {
-            // KontorCLI.main maps this failure to exit(1).
+            // KontorCommandLine.run maps this failure to exit status 1.
             guard case .failed(let text) = error else { Issue.record("Expected failed CLI error"); return }
             equal(text, "bank rejected dialog initialization: 9800, 9078, 3079")
             hidden(text)
@@ -155,9 +155,9 @@ struct ProbeCLITests {
 
     @Test func compiledProductVersionFitsTheProtocolLimit() async { await check {
         _ = try FinTSProduct(id: "TESTPRODUCTID" + String(repeating: "X", count: 12),
-                             version: KontorCLI.fintsProductVersion)
-        equal(KontorCLI.fintsProductVersion, "0.1")
-        equal(KontorCLI.fintsProductIDKey, "fints.product-id")
+                             version: KontorCommandLine.fintsProductVersion)
+        equal(KontorCommandLine.fintsProductVersion, "0.1")
+        equal(KontorCommandLine.fintsProductIDKey, "fints.product-id")
     } }
 
     private struct ProcessResult {
