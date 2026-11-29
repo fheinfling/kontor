@@ -8,8 +8,14 @@ public struct Feedback: Sendable, Equatable, CustomStringConvertible, CustomDebu
     public enum Scope: Sendable, Equatable { case message, segment(Int) }
     public enum Kind: Sendable, Equatable { case success, warning, error }
     public internal(set) var scope: Scope
-    public internal(set) var code: String, text: String
+    public internal(set) var code: String
+    /// Lossless Latin-1 receive text. Client decisions use codes only, never text comparison.
+    /// kontor prints codes only, never this bank-supplied free text. Before any future display,
+    /// replace C0 (including NUL), DEL and C1 characters to prevent terminal injection.
+    public internal(set) var text: String
     public internal(set) var referenceElement: String?
+    /// Verbatim while uninterpreted. Before acting on or echoing a parameter, use a strict typed
+    /// reader at its source position; malformed values must fail with `.invalidValue` before sending.
     public internal(set) var parameters: [String]
     public var kind: Kind { code.first == "0" ? .success : (code.first == "3" ? .warning : .error) }
     public var description: String { "Feedback(\(code))" }
@@ -19,8 +25,8 @@ public struct Feedback: Sendable, Equatable, CustomStringConvertible, CustomDebu
 extension FinTSMessage {
     /// Any thrown error on a bank response is fatal: stop and never resend the PIN.
     /// Any `.error` entry means failure regardless of other entries: stop, never resend the PIN.
-    /// Order, duplicate references and class combinations are preserved. CR/LF in text and parameters
-    /// are tolerated on receive. Element references remain uninterpreted; later parsers must return nil if malformed.
+    /// Order, duplicate references and class combinations are preserved. Text and parameters
+    /// retain all Latin-1 bytes. Element references remain strict `an` values.
     public func feedback() throws(FinTSError) -> [Feedback] {
         guard segments.filter({ $0.id == "HIRMG" }).count == 1 else { throw .invalidMessage(.messageFeedbackCount) }
         var result: [Feedback] = []
@@ -52,6 +58,6 @@ extension FinTSMessage {
 }
 private extension Segment {
     func feedbackText(_ element: Int, _ component: Int) throws(FinTSError) -> String? {
-        try read(element, component, .an) { isText($0) ? $0 : nil }
+        try read(element, component, .an, verbatim: true) { $0 }
     }
 }

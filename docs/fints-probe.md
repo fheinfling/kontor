@@ -59,7 +59,7 @@ because BPD can be shared.
 | 9xxx at message scope or against HKIDN | The bank may refuse anonymous access; anonymous access is optional (Formals C.5, p.63; PIN/TAN p.45). This does not by itself identify a kontor defect. |
 | 9xxx against HKTAN | Investigate acceptance of version 7; do not automatically downgrade. |
 | 3078 or 9078 | Verify registration privately; do not paste the ID into an issue. |
-| `invalidCharacter` | Record the byte offset privately; charset policy stays strict pending evidence. |
+| `invalidValue` on an interpreted field (e.g. bank parameters unreadable) | A field the client interprets carries bytes outside its format; record the field position privately. Rückmeldung texts are read verbatim and never cause this. |
 | Header or reference violation | Record the violation name and investigate framing. |
 
 Any terminal failure after initialization leaves the anonymous dialog to time out

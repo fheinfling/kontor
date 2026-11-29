@@ -251,8 +251,7 @@ struct SpecVectors2aTests {
             let altered = wire + Data(suffix.utf8)
             equal(try FinTSHTTPBody.decode(altered.base64EncodedData()), altered)
             let bank = Bank([.body(altered.base64EncodedData())])
-            let expected: FinTSError = suffix == "\t"
-                ? .syntax(.invalidCharacter, offset: wire.count) : .syntax(.unexpectedEnd, offset: altered.count)
+            let expected = FinTSError.syntax(.unexpectedEnd, offset: altered.count)
             await protocolFailure(expected) { _ = try await run(bank) }
             try await requests(bank, count: 1)
         }
@@ -643,11 +642,25 @@ extension SpecVectors2aTests {
         try await requests(bank, count: 2)
     } }
 
-    @Test func invalidCharsetFailsBeforeHIBPAOrHKEND() async { await check {
+    @Test func invalidBankNameCharsetFailsAtTypedReadAfterHKEND() async { await check {
         let text = "HIRMG:2:2+0010::Fixture'" + hibpa(fields: "7+280:12345678+Testbank\u{A0}+1+1+300")
         let wire = try frame(text, segmentCount: 2)
-        guard let offset = wire.firstIndex(of: 0xA0) else { throw FixtureError.nonLatin1 }
-        try await replyFailure(wire.base64EncodedData()) { ($0 as? FinTSError) == .syntax(.invalidCharacter, offset: offset) }
+        let bank = Bank([.body(wire.base64EncodedData()), .body(try endReply().base64EncodedData())])
+        await failure(matching: {
+            ($0 as? FinTSDialogError) == .bankParameters(.invalidValue(position(4), .an))
+        }) { _ = try await run(bank) }
+        try await requests(bank, count: 2)
+    } }
+
+    @Test func dialogIdentifiersWithControlsFailBeforeHKEND() async { await check {
+        for byte in [UInt8(0), 0x13, 0x7F, 0x80, 0x9F, 0xA0] {
+            let dialog = "TEST" + String(Unicode.Scalar(byte)) + "DIALOG"
+            for wire in [try initReply(dialog: dialog), try initReply(reference: dialog + ":1")] {
+                try await replyFailure(wire.base64EncodedData()) {
+                    ($0 as? FinTSError) == .invalidMessage(.invalidHeader)
+                }
+            }
+        }
     } }
 }
 

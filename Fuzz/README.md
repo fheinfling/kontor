@@ -8,8 +8,10 @@ check nonempty record arrays, BOM handling, empty-row removal, header keys, padd
 and duplicate-header last-column behavior. Malformed CSV is intentionally accepted.
 
 `FinTSFuzz` exercises FinTSKit's lexical parser and serializer with arbitrary bytes
-and nonzero-index Data slices. Successful parses must survive serialization and
-reparsing, reach a serialization fixpoint, and never grow the input. Rejected inputs
+and nonzero-index Data slices. Parsed sendable text must survive serialization and
+reparsing, reach a byte-exact serialization fixpoint, and never grow the input.
+Received text outside the sendable set must fail serialization with exactly the
+corresponding `unrepresentable` error; binary payloads do not trigger this exception. Rejected inputs
 must report ASCII errors with bounded offsets. Message properties cover envelope
 unwrapping, serialization fixpoints, and four-digit feedback codes. Before checking
 properties, inputs starting with `HNHBK:1:3+` have their size field patched to the

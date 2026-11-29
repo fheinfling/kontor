@@ -51,17 +51,22 @@ extension Segment {
         FieldPosition(segmentID: id, segmentNumber: number, element: element, component: component)
     }
     func read<T>(_ element: Int, _ component: Int, _ format: FinTSFormat,
+                 verbatim: Bool = false,
                  _ convert: (String) -> T?) throws(FinTSError) -> T? {
         guard let field = field(element, component), field != .text("") else { return nil }
-        guard case .text(let text) = field, let value = convert(text)
+        guard case .text(let text) = field,
+              verbatim ? text.unicodeScalars.allSatisfy({ $0.value <= 0xFF }) : isText(text),
+              let value = convert(text)
         else { throw .invalidValue(position(element, component), format) }
         return value
     }
     public func an(_ element: Int, _ component: Int = 1) throws(FinTSError) -> String? {
         try read(element, component, .an) { isAN($0) ? $0 : nil }
     }
+    /// Returns received text verbatim, including NUL, C0, DEL and C1 characters (receive allowlist).
+    /// Never use it for a field the client interprets or echoes back; use a strict typed reader instead.
     public func txt(_ element: Int, _ component: Int = 1) throws(FinTSError) -> String? {
-        try read(element, component, .txt) { isText($0) ? $0 : nil }
+        try read(element, component, .txt, verbatim: true) { $0 }
     }
     public func num(_ element: Int, _ component: Int = 1) throws(FinTSError) -> Int? {
         try read(element, component, .num) {

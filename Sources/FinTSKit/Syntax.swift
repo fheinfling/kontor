@@ -80,6 +80,8 @@ private func syntaxByte(_ byte: UInt8) -> Bool { delimiter(byte) || byte == Byte
 
 /// Byte syntax and Latin-1 boundary. Formals H.1, pp.139–142; B.1, p.17; I.3, p.188.
 public enum FinTSSyntax {
+    /// Received text maps every byte to the same Latin-1 scalar. Typed readers remain strict by default.
+    /// Serialization can throw `.unrepresentable` for received text outside the sendable repertoire.
     public static func parse(_ data: Data) throws(FinTSError) -> [Segment] {
         try parseLocated(data).segments
     }
@@ -182,8 +184,6 @@ private struct Lexer {
                 guard index + 1 < bytes.count, syntaxByte(bytes[index + 1])
                 else { throw .syntax(.invalidEscape, offset: index) }
                 index += 1
-            } else if !allowedScalar(UInt32(byte)) {
-                throw .syntax(.invalidCharacter, offset: index)
             }
             scalars.append(Unicode.Scalar(bytes[index]))
             index += 1

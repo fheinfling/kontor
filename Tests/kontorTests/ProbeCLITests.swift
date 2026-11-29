@@ -129,6 +129,30 @@ struct ProbeCLITests {
         }
     } }
 
+    @Test func controlByteRefusalReportsCodesWithoutSendingEnd() async { await check {
+        let prefix = "HNHBK:1:3+"
+        let tail = "+300+unbekannt+1'HIRMG:2:2+9800::Synthetic stop"
+            + "+9078::FIXTURE-ECHO\u{13} TESTPRODUCTID+3079::Synthetic note'HNHBS:3:1+1'"
+        let size = String(prefix.utf8.count + 12 + tail.utf8.count)
+        let wire = Data((prefix + String(repeating: "0", count: 12 - size.count) + size + tail).utf8)
+        let bank = Bank([wire.base64EncodedData()])
+        do {
+            _ = try await KontorCLI.probe(bankCode: "12345678", productID: productID, send: {
+                let request = try FinTSMessage(parsing: FinTSHTTPBody.decode($0))
+                equal(request.segments.map(\.id), ["HKIDN", "HKVVB", "HKTAN"])
+                return try await bank.send($0)
+            })
+            Issue.record("Expected failed probe")
+        } catch let error as CLIError {
+            // KontorCLI.main maps this failure to exit(1).
+            guard case .failed(let text) = error else { Issue.record("Expected failed CLI error"); return }
+            equal(text, "bank rejected dialog initialization: 9800, 9078, 3079")
+            hidden(text)
+            equal(text.contains("\u{13}"), false)
+        } catch { Issue.record("Wrong probe error type; contents withheld") }
+        equal(await bank.count, 1)
+    } }
+
     @Test func compiledProductVersionFitsTheProtocolLimit() async { await check {
         _ = try FinTSProduct(id: "TESTPRODUCTID" + String(repeating: "X", count: 12),
                              version: KontorCLI.fintsProductVersion)

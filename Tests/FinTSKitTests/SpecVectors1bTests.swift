@@ -916,8 +916,15 @@ extension SpecVectors1bTests {
         let text = "x" + String(String.UnicodeScalarView(scalars.compactMap { $0 })) + "y"
         equal(try value(text).an(2), text)
         equal(try value(text + "\r\nz").txt(2), text + "\r\nz")
-        for invalid in ["\0", "\t", "\u{7F}", "\u{80}", "\u{9F}", "\u{A0}", "€", "e\u{301}"] {
-            let input = segment([[.text("a" + invalid + "b")]])
+        // PR 2c: txt is on the receive allowlist and returns any Latin-1 scalar (U+0000–U+00FF) verbatim;
+        // scalars outside Latin-1 cannot come from a received message and stay rejected. an stays strict.
+        for latin1 in ["\0", "\t", "\u{7F}", "\u{80}", "\u{9F}", "\u{A0}"] {
+            let input = segment([[.text("a" + latin1 + "b")]])
+            fails(.invalidValue(position(), .an)) { try input.an(2) }
+            equal(try input.txt(2), "a" + latin1 + "b")
+        }
+        for outside in ["€", "e\u{301}"] {
+            let input = segment([[.text("a" + outside + "b")]])
             fails(.invalidValue(position(), .an)) { try input.an(2) }
             fails(.invalidValue(position(), .txt)) { try input.txt(2) }
         }
@@ -1217,7 +1224,6 @@ extension SpecVectors1bTests {
     @Test("T-X-INNER-ERROR-OFFSETS") func tExtraInnerErrorOffsets() { check {
         let cases: [(String, SyntaxViolation, Int)] = [
             ("HKTST:2:1+x?z'", .invalidEscape, 11),
-            ("HKTST:2:1+x\0'", .invalidCharacter, 11),
             ("HKTST:2:1+@99@x'", .binaryLengthExceedsInput, 10),
             ("HKTST:2:1+@x@x'", .invalidBinaryLength, 10),
             ("HKTST:2:1+@1@xy'", .misplacedBinary, 14),
@@ -1231,6 +1237,11 @@ extension SpecVectors1bTests {
             equal(start, 147)
             fails(.syntax(violation, offset: start + relativeOffset)) { try FinTSMessage(parsing: wire) }
         }
+        let payload = try bytes("HKTST:2:1+x\0'")
+        let wire = try frame(envelope(payload), trailer: "HNHBS:3:1+1'")
+        let received = try FinTSMessage(parsing: wire)
+        equal(received.segments.first?.field(2), .text("x\0"))
+        fails(.unrepresentable(position())) { try received.serialized() }
     } }
 
     @Test("T-X-PAYLOAD-OFFSET-DECOY") func tExtraPayloadOffsetDecoy() { check {

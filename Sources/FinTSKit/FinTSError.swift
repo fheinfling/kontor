@@ -41,7 +41,7 @@ public enum MessageViolation: Sendable, Equatable {
 }
 
 public enum SyntaxViolation: Sendable, Equatable {
-    case unexpectedEnd, invalidEscape, invalidCharacter, invalidBinaryLength,
+    case unexpectedEnd, invalidEscape, invalidBinaryLength,
          binaryLengthExceedsInput, misplacedBinary, invalidSegmentHeader
 }
 
