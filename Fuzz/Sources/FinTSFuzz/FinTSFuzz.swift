@@ -5,6 +5,19 @@ import Foundation
 private let maximumASCIIByte = UInt8(ascii: "\u{7F}")
 private let slicePadding = UInt8(ascii: "\0")
 
+private func unrepresentable(_ segments: [Segment], matching invalid: (String) -> Bool) -> FinTSError? {
+    for segment in segments {
+        for (elementIndex, fields) in segment.elements.enumerated() {
+            for (componentIndex, field) in fields.enumerated() {
+                if case .text(let text) = field, invalid(text) {
+                    return .unrepresentable(segment.position(elementIndex + 2, componentIndex + 1))
+                }
+            }
+        }
+    }
+    return nil
+}
+
 /// Lexical properties for Formals H.1, pp.139–142; I.3, p.188.
 private func checkSyntax(_ input: Data) {
     let segments: [Segment]
@@ -21,15 +34,18 @@ private func checkSyntax(_ input: Data) {
         }
         return
     }
+    // Only text outside the sendable set permits failure; binary octets do not count.
+    let expected = unrepresentable(segments, matching: { !isText($0) })
     do {
         let serialized = try FinTSSyntax.serialize(segments)
+        precondition(expected == nil)
         let reparsed = try FinTSSyntax.parse(serialized)
         let fixpoint = try FinTSSyntax.serialize(reparsed)
         precondition(reparsed == segments)
         precondition(fixpoint == serialized)
         precondition(serialized.count <= input.count)
     } catch {
-        preconditionFailure("FinTS lexical round trip failed")
+        precondition(error == expected, "FinTS lexical round trip failed")
     }
 }
 
@@ -46,16 +62,12 @@ private func checkMessage(_ input: Data) {
         expected = .invalidMessage(.invalidHeader)
     } else {
         // Body is encoded before the outer envelope; preserve that error precedence.
-        let checked = message.segments + (message.encryptionHeader.map { [$0] } ?? [])
-        for segment in checked {
-            for (elementIndex, fields) in segment.elements.enumerated() {
-                for (componentIndex, field) in fields.enumerated() {
-                    if expected == nil, case .text(let text) = field, boundarySpace(text) {
-                        expected = .unrepresentable(FieldPosition(segmentID: segment.id, segmentNumber: segment.number,
-                                                                  element: elementIndex + 2, component: componentIndex + 1))
-                    }
-                }
-            }
+        let groups = [message.segments] + (message.encryptionHeader.map { [[$0]] } ?? [])
+        for group in groups {
+            // Each encoding pass checks all boundary spaces before serializing any text.
+            expected = unrepresentable(group, matching: boundarySpace)
+                ?? unrepresentable(group, matching: { !isText($0) })
+            if expected != nil { break }
         }
     }
     do {

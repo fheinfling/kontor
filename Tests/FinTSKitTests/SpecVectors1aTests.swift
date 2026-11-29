@@ -259,8 +259,10 @@ struct SpecVectors1aTests {
 
     @Test("T-S29") func tS29() {
         for byte in [UInt8(0x09), 0x00, 0x7F, 0x80, 0x9F, 0xA0] {
-            let wire = "HKTST:2:1+a" + String(Unicode.Scalar(byte)) + "b'"
-            parseError(wire, count: 14, .invalidCharacter, offset: 11)
+            let text = "a" + String(Unicode.Scalar(byte)) + "b"
+            let input = bytes("HKTST:2:1+" + text + "'")
+            equal(input.count, 14)
+            equal(parsed(input), [segment([[.text(text)]])])
         }
     }
 
@@ -490,7 +492,13 @@ struct SpecVectors1aTests {
             parseError("HKTST:2:1+a?b'", count: 14, .invalidEscape, offset: 11),
             parseError("HKTST:2:1+@10@abc'", count: 18, .binaryLengthExceedsInput, offset: 10),
             parseError("HKTST:2:1+@2@abc'", count: 17, .misplacedBinary, offset: 15),
-            parseError("HKTST:2:1+a\u{80}b'", count: 14, .invalidCharacter, offset: 11),
+            error(.unrepresentable(position())) { () throws(FinTSError) in
+                let input = bytes("HKTST:2:1+a\u{80}b'")
+                equal(input.count, 14)
+                let model = try FinTSSyntax.parse(input)
+                equal(model, [segment([[.text("a\u{80}b")]])])
+                _ = try FinTSSyntax.serialize(model)
+            },
             error(.unrepresentable(position())) { () throws(FinTSError) in
                 _ = try FinTSSyntax.serialize([segment([[.text("\u{20AC}")]])])
             }
@@ -528,10 +536,8 @@ struct SpecVectors1aTests {
             var input = bytes("HKTST:2:1+x")
             input.append(byte)
             input.append(0x27)
-            error(.syntax(.invalidCharacter, offset: 11)) {
-                () throws(FinTSError) in _ = try FinTSSyntax.parse(input)
-            }
             let value = "x" + String(Unicode.Scalar(byte))
+            equal(parsed(input), [segment([[.text(value)]])])
             error(.unrepresentable(position())) {
                 () throws(FinTSError) in _ = try FinTSSyntax.serialize([segment([[.text(value)]])])
             }
@@ -544,7 +550,9 @@ struct SpecVectors1aTests {
         let model = [segment([[.text("\u{C3}\u{A4}")]])]
         equal(parsed(input), model)
         equal(serialized(model), input)
-        parseError("HKTST:2:1+\u{E2}\u{82}\u{AC}'", count: 14, .invalidCharacter, offset: 11)
+        let received = bytes("HKTST:2:1+\u{E2}\u{82}\u{AC}'")
+        equal(received.count, 14)
+        equal(parsed(received), [segment([[.text("\u{E2}\u{82}\u{AC}")]])])
     }
 
     // H.1.3–H.1.4 pp.140–141.
@@ -644,7 +652,7 @@ struct SpecVectors1aTests {
 
     @Test("T-X13: error precedence") func tX13() {
         parseError("HKTST:2:1+x?z\u{00}'", count: 15, .invalidEscape, offset: 11)
-        parseError("HKTST:2:1+x\u{00}?z'", count: 15, .invalidCharacter, offset: 11)
+        parseError("HKTST:2:1+x\u{00}?z'", count: 15, .invalidEscape, offset: 12)
         parseError("HKTST:0:1+x?z'", count: 14, .invalidSegmentHeader, offset: 0)
         parseError("HKTST:2:1+x?z'bad:0:0'", count: 22, .invalidEscape, offset: 11)
         var oversized = Data(repeating: 0x00, count: 16_777_217)
