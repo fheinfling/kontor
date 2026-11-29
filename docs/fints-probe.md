@@ -11,10 +11,10 @@ endpoint, use the installed setgid binary, and require egress confinement.
 
 ## Before contact
 
-1. Complete [egress setup steps 1–4](../scripts/egress/README.md). Step 4's curl
-   test must pass before sending a registration ID. The group check alone does
-   not establish that the packet filter works. Record the confinement result
-   without recording any bank or provider details in the repository.
+1. Complete [egress setup steps 1–4](../scripts/egress/README.md). Step 4's
+   connect-tester check (confined: an unlisted host blocked, the listed host
+   reachable) must pass before sending a registration ID. The group check alone
+   does not establish that the packet filter works.
 2. Put the bank endpoint's host in `/etc/pf.anchors/kontor.hosts`, then refresh:
    `sudo pfctl -a kontor -t kontor_allow -T replace -f /etc/pf.anchors/kontor.hosts`.
 3. Add the registration ID using an interactive prompt, without putting it in
@@ -78,5 +78,8 @@ the response size cap tied to the uncompressed body.
 Keep bank names, codes, URLs, output, and registration details outside this public
 repository and its PRs. Before starting a later change or the login design, record A1–A3,
 HKTAN v7 acceptance, and any charset failure privately. The public record should
-state only whether one anonymous bank probe passed and its date. Live verification
-and the confinement curl check are pending; no live result is claimed here.
+state only whether one anonymous bank probe passed and its date. The confinement
+check (egress step 4) passed on the target Mac on 2026-11-29. A first anonymous probe
+on the same day confirmed the HTTPS transport and base64 framing; it ended with the
+bank's refusal of a not-yet-activated product registration, so no complete probe
+has passed yet.
