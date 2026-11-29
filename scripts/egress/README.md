@@ -33,7 +33,7 @@ Why a group and not a separate user: the sync has to run as you, because the Key
    sudo pfctl -a kontor -sr
    sudo pfctl -a kontor -t kontor_allow -T show
    ```
-   The last two commands show the anchor's two rules and the resolved provider addresses.
+   The last two commands show the anchor's three rules and the resolved provider addresses. The loopback rule admits only browser connections in to `127.0.0.1:47193` (the OAuth sign-in redirect) and their replies; it opens no outbound path.
 4. Check from the confined binary: `/usr/local/bin/kontor egress` says confined. Then smoke-test the rules with the small TCP connect tester below. A setgid copy of Apple's `/usr/bin/curl` does not work on current macOS: platform binaries may be killed with SIGKILL (`Killed: 9`) when run setgid from another location. That is not evidence of filtering.
 
    Run from the repository root. Choose a host from your local allowlist; `example.com` must not be allowlisted. The tester resolves the hostname and tries each address on port 443 until one connects, with a five-second timeout per address. It tests TCP only, without TLS or HTTP. Exit codes are **0** connected, **1** blocked/unreachable, **2** usage, **3** DNS failure. The subshell prints each check before running it, stops on an unexpected result and removes the temporary files on exit. The snippets on this page contain no `#` comments, so they paste unchanged into zsh, bash or sh:
