@@ -583,10 +583,10 @@ extension SpecVectors2aTests {
     } }
 
     @Test func unknownSegmentsAndLaterSummaryScopeAreIgnored() async { await check {
-        // F p.91; 2a deliberately does not parse the 2b segments, even if their bodies are unreadable there.
+        // F p.91; unknown versions of read segments are not parsed, even if their bodies are unreadable there.
         let first = try frame("HIRMG:2:2+0010::Fixture'HIXYZS:3:99+TESTPRODUCTID'"
-                              + "HITANS:4:7+TESTPRODUCTID'" + hibpa(5)
-                              + "HIKOM:6:4+TESTPRODUCTID'HIPINS:7:1+TESTPRODUCTID'", segmentCount: 6)
+                              + "HITANS:4:99+TESTPRODUCTID'" + hibpa(5)
+                              + "HIKOM:6:99+TESTPRODUCTID'HIPINS:7:99+TESTPRODUCTID'", segmentCount: 6)
         let bank = Bank([.body(first.base64EncodedData()), .body(try endReply().base64EncodedData())])
         let result = try await run(bank)
         equal(result.parameters.bankName, "Testbank")
