@@ -335,10 +335,13 @@ struct PersonalMessageWireTests {
 
     @Test func controlReferenceMatchesInHNSHKAndHNSHAForEveryBuilder() throws {
         let tan = try FinTSTAN(Fx.tan)
+        // ADJUDICATION 2: the init is always dialog 0 / message 1; every later message has the bank's dialog ID and 2...9999.
         for number in [1, 2, 17, 9_999] {
             let c = try context(number: number)
-            let messages = [
-                try PersonalMessage.initialization(c, bpdVersion: 1, product: product(), synchronize: false),
+            let messages = number == 1 ? [
+                try PersonalMessage.initialization(try context(number: 1, dialog: "0"), bpdVersion: 1, product: product(),
+                                                   synchronize: false)
+            ] : [
                 try PersonalMessage.order(c, order(), tanSegment: true),
                 try PersonalMessage.status(c, reference: Fx.reference),
                 try PersonalMessage.submitTAN(c, reference: Fx.reference, tan: tan),
@@ -363,7 +366,7 @@ struct PersonalMessageWireTests {
 
     @Test func securityReferenceIsStrictlyIncreasingAcrossMessagesAndRuns() throws {
         var previous = 0
-        for number in 1...5 {
+        for number in 2...6 {
             let message = try PersonalMessage.end(try context(number: number))
             let shk = try #require(try parsed(message).segments.first)
             let value = try secref(shk)
@@ -371,9 +374,9 @@ struct PersonalMessageWireTests {
             #expect(value > previous)
             previous = value
         }
-        // A later run (one second on) restarting at message 1 still exceeds the highest value of the earlier run.
+        // A later run (one second on) restarting at a low message number still exceeds the earlier run's highest value.
         let high = try PersonalMessage.end(try context(number: 9_999))
-        let later = try PersonalMessage.end(try context(number: 1, now: Stamp.berlin.date.addingTimeInterval(1)))
+        let later = try PersonalMessage.end(try context(number: 2, now: Stamp.berlin.date.addingTimeInterval(1)))
         let highValue = try secref(#require(parsed(high).segments.first))
         let laterValue = try secref(#require(parsed(later).segments.first))
         #expect(laterValue > highValue)
@@ -408,7 +411,8 @@ struct PersonalMessageWireTests {
         let c = try context(number: number, medium: Fx.medium)
         let tan = try FinTSTAN(Fx.tan)
         return [
-            ("init", try PersonalMessage.initialization(c, bpdVersion: 1, product: product(), synchronize: false).serialized()),
+            ("init", try PersonalMessage.initialization(try context(number: 1, dialog: "0", medium: Fx.medium), bpdVersion: 1,
+                                                        product: product(), synchronize: false).serialized()),
             ("order", try PersonalMessage.order(c, order(), tanSegment: true).serialized()),
             ("status", try PersonalMessage.status(c, reference: Fx.reference).serialized()),
             ("submit", try PersonalMessage.submitTAN(c, reference: Fx.reference, tan: tan).serialized()),
@@ -470,7 +474,8 @@ struct PersonalMessageWireTests {
         let c = try context(medium: Fx.medium)
         let tan = try FinTSTAN(Fx.tan)
         let messages = [
-            try PersonalMessage.initialization(c, bpdVersion: 1, product: product(), synchronize: true),
+            try PersonalMessage.initialization(try context(number: 1, system: nil, dialog: "0", medium: Fx.medium),
+                                               bpdVersion: 1, product: product(), synchronize: true),
             try PersonalMessage.order(c, order(), tanSegment: true),
             try PersonalMessage.status(c, reference: Fx.reference),
             try PersonalMessage.submitTAN(c, reference: Fx.reference, tan: tan),
