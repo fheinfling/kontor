@@ -148,7 +148,7 @@ struct PersonalDialogTests {
 
     @Test(arguments: ["", String(repeating: "R", count: 36), " SNTLREF"])
     func aMalformedHITANReferenceFailsClosedAndEnds(_ reference: String) async throws {
-        let rig = Rig([DFx.initStep(.required(ref: reference))])
+        let rig = Rig([wireText(reference, DFx.initStep(.required(ref: serializable(reference))))])
         let result = try await rig.open(try DFx.decoupledBPD())
         #expect(result.failure != nil)
         let counts = await rig.counts()
@@ -328,11 +328,12 @@ struct PersonalDialogTests {
         #expect(await rig.counts().ends == 0)
     }
 
-    @Test func aLockCodeInAnEarlierReplySuppressesTheLaterEnd() async throws {
-        // Reading of §4.5: "no code from the sets in any reply of this dialog", even as a warning on a success.
+    @Test func aLockCodeAsAWarningStopsTheDialogWithoutAnEnd() async throws {
+        // Adjudication: 3931 and 3938 are lock codes although the bank sends them as warnings (§4.5 sets);
+        // the dialog stops as locked and never sends HKEND, even on an otherwise successful init.
         let rig = Rig([DFx.initStep(.exempt, edit: { $0.global.append(Code("3931", "Synthetic warning")) })])
-        let opened = try #require(try await rig.open(try DFx.decoupledBPD()).value)
-        await opened.end()
+        let result = try await rig.open(try DFx.decoupledBPD())
+        #expect(result.failure == .accessLocked("3931"))
         #expect(await rig.counts().ends == 0)
     }
 
@@ -511,7 +512,7 @@ struct PersonalDialogTests {
 
     @Test(arguments: ["0", "", " SNTLSYS", "SNTLSYS ", String(repeating: "S", count: 31)])
     func aMalformedSystemIDIsMissing(_ id: String) async throws {
-        let rig = Rig([DFx.initStep(.exempt, syn: id)])
+        let rig = Rig([wireText(id, DFx.initStep(.exempt, syn: serializable(id)))])
         let result = try await rig.synchronize(try DFx.decoupledBPD())
         #expect(result.failure == .unexpectedResponse(.initialization, .missingSystemID))
         #expect(await rig.counts().ends == 1)
@@ -612,8 +613,9 @@ struct PersonalDialogTests {
 
     @Test(arguments: ["", String(repeating: "T", count: 36), " SNTLPAGE", "SNTLPAGE "])
     func aMalformedContinuationTokenFailsAndEnds(_ token: String) async throws {
-        let rig = Rig([DFx.initStep(.exempt),
-                       DFx.orderStep(.exempt, codes: [Code("0020"), Code("3040", "Es liegen weitere Informationen vor", [token])])])
+        let step = DFx.orderStep(.exempt, codes: [Code("0020"), Code("3040", "Es liegen weitere Informationen vor",
+                                                                    [serializable(token)])])
+        let rig = Rig([DFx.initStep(.exempt), wireText(token, step)])
         let opened = try #require(try await rig.open(try DFx.decoupledBPD()).value)
         #expect(await order(opened, saldo()).failure == .unexpectedResponse(.order, .invalidContinuation))
         let counts = await rig.counts()
@@ -684,4 +686,16 @@ struct PersonalDialogTests {
         #expect(seen.subtracting(allowed).isEmpty)
         #expect(seen.isSuperset(of: ["HKIDN", "HKVVB", "HKTAN", "HKSYN", "HKEND", "HKSAL", "HKKAZ"]))
     }
+}
+
+/// Text with a boundary space cannot be serialized (the encoder rejects it), so the reply is built with a
+/// same-length placeholder and the real bytes are patched onto the wire.
+private func serializable(_ text: String) -> String {
+    text.first == " " || text.last == " " ? text.replacingOccurrences(of: " ", with: "Q") : text
+}
+
+private func wireText(_ text: String, _ step: @escaping FakeBank.Step) -> FakeBank.Step {
+    let placeholder = serializable(text)
+    guard placeholder != text else { return step }
+    return { request in patched(try step(request), placeholder: placeholder, with: Array(text.utf8)) }
 }

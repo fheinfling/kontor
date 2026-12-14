@@ -220,7 +220,9 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
             return reply
         }
         let (hitan, reference) = try tanResponse(reply, process: "4", step: step)
-        let required = codes.contains("0030"), exempt = codes.contains("3076") || reference == "noref"
+        // A dummy reference can never be approved, so `noref` means no SCA even next to 0030 (design §4.4).
+        let required = codes.contains("0030") && reference != "noref"
+        let exempt = codes.contains("3076") || reference == "noref"
         if exempt, !required {
             environment.event(.noApprovalNeeded)
             return reply
@@ -273,6 +275,8 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
             guard environment.now().timeIntervalSince(start) + Double(wait) <= 420 else { throw .scaTimedOut }
             do { try await environment.sleep(.seconds(wait)) } catch { throw .scaCancelled }
             if !automatic, !(await environment.confirm()) { throw .scaCancelled }
+            // The wait or the user's confirmation may have taken longer: never send after the deadline.
+            guard environment.now().timeIntervalSince(start) <= 420 else { throw .scaTimedOut }
             let reply = try await exchange(.statusRequest, rejection: { .scaNotApproved($0) }) { context throws(FinTSError) in
                 try PersonalMessage.status(context, reference: reference)
             }
