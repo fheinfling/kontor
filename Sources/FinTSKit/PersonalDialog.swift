@@ -4,15 +4,29 @@ import Foundation
 /// The network, clock and console of a personal dialog, injected so the dialog stays pure.
 public struct DialogEnvironment: Sendable {
     public var send: AnonymousDialog.Send
+    public var sleep: @Sendable (Duration) async throws -> Void
+    /// Manual polling: true = poll now, false = cancel.
+    public var confirm: @Sendable () async -> Bool
+    /// TAN entry: nil cancels.
+    public var readTAN: @Sendable () async -> FinTSTAN?
     public var event: @Sendable (DialogEvent) -> Void
     public var now: @Sendable () -> Date
     public var timeZone: TimeZone
-    public init(send: @escaping AnonymousDialog.Send, event: @escaping @Sendable (DialogEvent) -> Void,
-                now: @escaping @Sendable () -> Date, timeZone: TimeZone) {
-        self.send = send; self.event = event; self.now = now; self.timeZone = timeZone
+    public init(send: @escaping AnonymousDialog.Send, sleep: @escaping @Sendable (Duration) async throws -> Void,
+                confirm: @escaping @Sendable () async -> Bool, readTAN: @escaping @Sendable () async -> FinTSTAN?,
+                event: @escaping @Sendable (DialogEvent) -> Void, now: @escaping @Sendable () -> Date,
+                timeZone: TimeZone) {
+        self.send = send; self.sleep = sleep; self.confirm = confirm; self.readTAN = readTAN
+        self.event = event; self.now = now; self.timeZone = timeZone
     }
 }
-public enum DialogEvent: Sendable, Equatable { case noApprovalNeeded }
+/// Challenges are display-safe (`PersonalDialog.displaySafe`).
+public enum DialogEvent: Sendable, Equatable {
+    case approvalRequested(challenge: String?, automatic: Bool, limit: Int)
+    case stillPending(statusRequest: Int, limit: Int)
+    case tanRequested(challenge: String?)
+    case approved, noApprovalNeeded
+}
 
 public struct SynchronizationResult: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible,
                                      CustomReflectable {
@@ -47,8 +61,8 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
         let codes: [FeedbackCode]
     }
 
-    private let user: FinTSUser, pin: FinTSPIN, security: SecuritySetup, systemID: String?
-    private let parameters: BankParameters, environment: DialogEnvironment
+    private let user: FinTSUser, pin: FinTSPIN, product: FinTSProduct, security: SecuritySetup, systemID: String?
+    private let parameters: BankParameters, method: BankParameters.TANMethod, environment: DialogEnvironment
     private var dialogID: String?
     private var messageNumber = 0
     private var ended = false
@@ -59,20 +73,20 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
     /// From 3920 in the first reply; empty if absent (PIN/TAN p.72).
     public private(set) var allowedSecurityFunctions: [Int] = []
 
-    private init(user: FinTSUser, pin: FinTSPIN, security: SecuritySetup, systemID: String?,
-                 parameters: BankParameters, environment: DialogEnvironment) {
-        self.user = user; self.pin = pin; self.security = security; self.systemID = systemID
+    private init(user: FinTSUser, pin: FinTSPIN, product: FinTSProduct, security: SecuritySetup, systemID: String?,
+                 parameters: BankParameters, environment: DialogEnvironment) throws(FinTSDialogError) {
+        self.user = user; self.pin = pin; self.product = product; self.security = security; self.systemID = systemID
         self.parameters = parameters; self.environment = environment
+        method = try Self.checkPreconditions(pin: pin, security: security, parameters: parameters)
     }
 
     /// First login: two-step init with HKSYN mode 0, then HKEND; no order may follow (Formals C.8, pp.74–76).
     public static func synchronize(user: FinTSUser, pin: FinTSPIN, product: FinTSProduct, security: SecuritySetup,
                                    parameters: BankParameters,
                                    environment: DialogEnvironment) async throws(FinTSDialogError) -> SynchronizationResult {
-        try checkPreconditions(pin: pin, security: security, parameters: parameters)
-        let dialog = PersonalDialog(user: user, pin: pin, security: security, systemID: nil,
-                                    parameters: parameters, environment: environment)
-        let replies = try await dialog.initialize(product: product, synchronize: true)
+        let dialog = try PersonalDialog(user: user, pin: pin, product: product, security: security, systemID: nil,
+                                        parameters: parameters, environment: environment)
+        let replies = try await dialog.initialize(synchronize: true)
         let systemID = try await dialog.systemID(replies)
         await dialog.end()
         return SynchronizationResult(systemID: systemID, allowedSecurityFunctions: await dialog.allowedSecurityFunctions)
@@ -82,22 +96,27 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
                             security: SecuritySetup, parameters: BankParameters,
                             environment: DialogEnvironment) async throws(FinTSDialogError) -> PersonalDialog {
         guard isPlainAN(systemID, maximum: 30), systemID != "0" else { throw .invalidSystemID }
-        try checkPreconditions(pin: pin, security: security, parameters: parameters)
-        let dialog = PersonalDialog(user: user, pin: pin, security: security, systemID: systemID,
-                                    parameters: parameters, environment: environment)
-        _ = try await dialog.initialize(product: product, synchronize: false)
+        let dialog = try PersonalDialog(user: user, pin: pin, product: product, security: security, systemID: systemID,
+                                        parameters: parameters, environment: environment)
+        _ = try await dialog.initialize(synchronize: false)
         return dialog
     }
 
     /// Checked before anything is sent (design §4.1). A wrong PIN length would only spend a failure count.
+    /// `parameters.method` lists the highest HITANS version only (#6 or #7). Decoupled needs #7 (PIN/TAN B.5.2,
+    /// p.64; pp.173–175); TAN entry works from #6 (B.4.3.3, pp.51–53); optical and push methods are out of scope.
     private static func checkPreconditions(pin: FinTSPIN, security: SecuritySetup,
-                                           parameters: BankParameters) throws(FinTSDialogError) {
+                                           parameters: BankParameters) throws(FinTSDialogError) -> BankParameters.TANMethod {
         guard let pinTan = parameters.pinTan else { throw .pinTanNotOffered }
-        // HKTAN #7 is needed for decoupled approval (PIN/TAN B.5.2, p.64; HITANS #7, pp.173–175).
-        guard let method = parameters.method(security.securityFunction), method.hitansVersion >= 7
-        else { throw .scaUnsupported(.noHKTAN7) }
-        guard method.dkMethod == .decoupled, method.decoupled != nil
-        else { throw .scaUnsupported(method.dkMethod == .decoupledPush ? .push : .notDecoupled) }
+        guard let method = parameters.method(security.securityFunction) else { throw .scaUnsupported(.noHKTAN7) }
+        switch method.dkMethod {
+        case .hhd, .hhduc, .hhdopt1: throw .scaUnsupported(.optical)
+        case .decoupledPush: throw .scaUnsupported(.push)
+        case .decoupled:
+            guard method.hitansVersion >= 7 else { throw .scaUnsupported(.noHKTAN7) }
+            guard method.decoupled != nil else { throw .scaUnsupported(.notDecoupled) }
+        case .app, .mobileTAN, .other, .absent: break
+        }
         // PIN/TAN B.5.2, pp.65–66: the medium name is mandatory with more than one active medium.
         if method.mediumRequired == 2, (method.activeMedia ?? 0) > 1, security.tanMedium == nil {
             throw .scaUnsupported(.tanMediumRequired)
@@ -106,13 +125,13 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
         if length < (pinTan.minimumPIN ?? 0) || length > (pinTan.maximumPIN ?? Int.max) {
             throw .pinLengthRejected(pinTan.minimumPIN, pinTan.maximumPIN)
         }
+        return method
     }
 
     /// Message 1 (Formals C.3, pp.49–54; PIN/TAN B.4.3.4, p.53); returns the first and the completing reply.
-    private func initialize(product: FinTSProduct,
-                            synchronize: Bool) async throws(FinTSDialogError) -> (first: Reply, complete: Reply) {
+    private func initialize(synchronize: Bool) async throws(FinTSDialogError) -> (first: Reply, complete: Reply) {
         do throws(FinTSDialogError) {
-            let bpdVersion = parameters.bpdVersion
+            let bpdVersion = parameters.bpdVersion, product = product
             let first = try await exchange(.initialization) { context throws(FinTSError) in
                 try PersonalMessage.initialization(context, bpdVersion: bpdVersion, product: product,
                                                    synchronize: synchronize)
@@ -200,26 +219,114 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
             if codes.contains("0030") { throw .unexpectedResponse(step, .unclearAuthentication) }
             return reply
         }
-        let reference = try tanReference(reply, process: "4", step: step)
+        let (hitan, reference) = try tanResponse(reply, process: "4", step: step)
         let required = codes.contains("0030"), exempt = codes.contains("3076") || reference == "noref"
         if exempt, !required {
             environment.event(.noApprovalNeeded)
             return reply
         }
         guard required, !exempt else { throw .unexpectedResponse(step, .unclearAuthentication) }
-        throw .scaUnsupported(.tanEntry)
+        let challenge: String?
+        do { challenge = try hitan.txt(5).flatMap { $0 == "nochallenge" ? nil : $0 } } catch { throw .invalidResponse(step, error) }
+        // A system ID arriving with this reply (first login) is scrubbed like the configured one.
+        let newSystemIDs = reply.message.segments.filter { $0.id == "HISYN" }.compactMap { try? $0.an(2) }
+        let display = challenge.map { text in
+            Self.displaySafe(text, scrubbing: [product.id, user.userID, user.customerID, systemID, dialogID, reference,
+                                               pin.text].compactMap { $0 } + newSystemIDs)
+        }
+        if method.dkMethod == .decoupled {
+            // PIN/TAN B.4.3.4, p.54: 3955 signals decoupled approval, 3957 a push the product cannot receive.
+            guard !codes.contains("3957") else { throw .scaUnsupported(.push) }
+            guard codes.contains("3955") else { throw .scaUnsupported(.tanEntry) }
+            return try await poll(reference: reference, challenge: display)
+        }
+        guard !codes.contains("3955"), !codes.contains("3957") else { throw .unexpectedResponse(step, .unclearAuthentication) }
+        let optical: Data?
+        do { optical = try hitan.bin(6) } catch { throw .invalidResponse(step, error) }
+        guard optical?.isEmpty ?? true else { throw .scaUnsupported(.optical) }
+        return try await enterTAN(reference: reference, challenge: display, step: step)
     }
 
-    /// Exactly one HITAN #7 answering `process`; DE4 Auftragsreferenz is strict an..35 (PIN/TAN B.5.2, pp.67–68).
-    private func tanReference(_ reply: Reply, process: String, step: DialogStep) throws(FinTSDialogError) -> String {
+    /// TAN entry, process variant 2 (PIN/TAN B.4.3.3, pp.51–53): one TAN with HKTAN process 2, never a second.
+    private func enterTAN(reference: String, challenge: String?, step: DialogStep) async throws(FinTSDialogError) -> Reply {
+        environment.event(.tanRequested(challenge: challenge))
+        guard let tan = await environment.readTAN() else { throw .scaCancelled }
+        let reply = try await exchange(step, rejection: { .tanRejected($0) }) { context throws(FinTSError) in
+            try PersonalMessage.submitTAN(context, reference: reference, tan: tan)
+        }
+        try completion(reply, process: "2", reference: reference, step: step)
+        environment.event(.approved)
+        return reply
+    }
+
+    /// Decoupled status queries, HKTAN process S (PIN/TAN B.4.3.4, pp.54–55; B.4.4, p.55; HITANS #7 fields 22–26,
+    /// pp.174–175). Never more than the bank's number: extra queries may count as wrong TANs (pp.111, 132).
+    private func poll(reference: String, challenge: String?) async throws(FinTSDialogError) -> Reply {
+        guard let polling = method.decoupled else { throw .scaUnsupported(.notDecoupled) }
+        let limit = min(polling.maximumStatusRequests == 0 ? 60 : polling.maximumStatusRequests, 60)
+        let automatic = polling.automatedPolling == true
+        environment.event(.approvalRequested(challenge: challenge, automatic: automatic, limit: limit))
+        let start = environment.now()
+        for request in 1...limit {
+            let wait = max(1, request == 1 ? polling.firstWait : polling.nextWait)
+            // The bank's window should be at least 8 minutes (p.55); stop before 7.
+            guard environment.now().timeIntervalSince(start) + Double(wait) <= 420 else { throw .scaTimedOut }
+            do { try await environment.sleep(.seconds(wait)) } catch { throw .scaCancelled }
+            if !automatic, !(await environment.confirm()) { throw .scaCancelled }
+            let reply = try await exchange(.statusRequest, rejection: { .scaNotApproved($0) }) { context throws(FinTSError) in
+                try PersonalMessage.status(context, reference: reference)
+            }
+            if reply.feedback.contains(where: { $0.code == "3956" }) {
+                environment.event(.stillPending(statusRequest: request, limit: limit))
+                continue
+            }
+            try completion(reply, process: "S", reference: reference, step: .statusRequest)
+            environment.event(.approved)
+            return reply
+        }
+        throw .scaPollLimit
+    }
+
+    /// The completing reply answers the follow-up HKTAN with the same Auftragsreferenz (PIN/TAN pp.53, 55).
+    private func completion(_ reply: Reply, process: String, reference: String, step: DialogStep) throws(FinTSDialogError) {
+        guard try tanResponse(reply, process: process, step: step).reference == reference
+        else { throw .unexpectedResponse(step, .missingTANResponse) }
+    }
+
+    /// Exactly one HITAN in the method's version answering `process`; DE4 Auftragsreferenz is strict an..35
+    /// (PIN/TAN B.5.1, pp.61–62; B.5.2, pp.67–68: the same positions in #6 and #7).
+    private func tanResponse(_ reply: Reply, process: String,
+                             step: DialogStep) throws(FinTSDialogError) -> (segment: Segment, reference: String) {
         let responses = reply.message.segments.filter { $0.id == "HITAN" }
-        guard responses.count == 1, responses[0].version == 7 else { throw .unexpectedResponse(step, .missingTANResponse) }
+        guard responses.count == 1, responses[0].version == method.hitansVersion
+        else { throw .unexpectedResponse(step, .missingTANResponse) }
         let hitan = responses[0]
         let answered: String?, reference: String?
         do { answered = try hitan.an(2); reference = try hitan.an(4) } catch { throw .invalidResponse(step, error) }
         guard answered == process, let reference else { throw .unexpectedResponse(step, .missingTANResponse) }
         guard isPlainAN(reference, maximum: 35) else { throw .invalidResponse(step, .invalidValue(hitan.position(4), .an)) }
-        return reference
+        return (hitan, reference)
+    }
+
+    /// Design §9: the challenge is the only bank text shown. Latin-1 only, C0 (with NUL), DEL and C1 become `?`, each
+    /// line break (CR, LF or CR LF) one space; then the given identities become `<…>`; then at most 2048 characters.
+    static func displaySafe(_ text: String, scrubbing identities: [String]) -> String {
+        var safe = String.UnicodeScalarView()
+        var afterCR = false
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0x0A where afterCR: break
+            case 0x0A, 0x0D: safe.append(" ")
+            case 0x20...0x7E, 0xA0...0xFF: safe.append(scalar)
+            default: safe.append("?")
+            }
+            afterCR = scalar.value == 0x0D
+        }
+        var result = String(safe)
+        for identity in identities.filter({ !$0.isEmpty }).sorted(by: { $0.count > $1.count }) {
+            result = result.replacingOccurrences(of: identity, with: "<…>")
+        }
+        return String(String.UnicodeScalarView(result.unicodeScalars.prefix(2048)))
     }
 
     /// Sends one message and checks the reply: structure before feedback (design §4.3; Formals B.7.6, pp.39–40;
@@ -232,7 +339,8 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
         let number = messageNumber
         let context = PersonalMessage.Context(user: user, pin: pin, security: security, systemID: systemID,
                                               dialogID: dialogID ?? "0", messageNumber: number,
-                                              now: environment.now(), timeZone: environment.timeZone)
+                                              now: environment.now(), timeZone: environment.timeZone,
+                                              tanVersion: method.hitansVersion)
         let request: FinTSMessage, wire: Data
         do { request = try build(context); wire = try request.serialized() } catch { throw .invalidRequest(step, error) }
         let body: Data

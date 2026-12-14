@@ -13,13 +13,13 @@ public struct FinTSProduct: Sendable, CustomStringConvertible, CustomDebugString
     public var debugDescription: String { description }
     public var customMirror: Mirror { Mirror(self, children: [:]) }
 }
-public enum DialogStep: Sendable, Equatable { case initialization, synchronization, order, end }
+public enum DialogStep: Sendable, Equatable { case initialization, synchronization, order, statusRequest, end }
 public enum ResponseViolation: Sendable, Equatable {
     case encrypted, messageNumber, missingReference, referenceMismatch, dialogID, missingBankParameters
     case unencrypted, abortWithoutError, missingTANResponse, unclearAuthentication, missingSystemID, invalidContinuation
 }
 /// Why the configured two-step method cannot be used (PIN/TAN B.4.3, pp.50–55; B.5.2, pp.64–69).
-public enum SCAIssue: Sendable, Equatable { case noHKTAN7, notDecoupled, push, tanEntry, tanMediumRequired }
+public enum SCAIssue: Sendable, Equatable { case noHKTAN7, notDecoupled, push, tanEntry, tanMediumRequired, optical }
 public struct FeedbackCode: Sendable, Equatable, CustomStringConvertible {
     public let step: DialogStep
     public let code: String
@@ -44,6 +44,7 @@ public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertibl
     case invalidSystemID, pinTanNotOffered, pinLengthRejected(Int?, Int?), scaUnsupported(SCAIssue)
     case methodNotAllowed([Int]), authenticationFailed(String), accessLocked(String), bankAborted([FeedbackCode])
     case notReadOnly(String), tooManyPages, dialogClosed
+    case scaNotApproved([FeedbackCode]), scaTimedOut, scaCancelled, scaPollLimit, tanRejected([FeedbackCode])
     case transportFailed(DialogStep), invalidRequest(DialogStep, FinTSError), invalidResponse(DialogStep, FinTSError)
     public var description: String {
         switch self {
@@ -81,6 +82,13 @@ public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertibl
         case .notReadOnly(let id): "refusing to send \(validSegmentID(id) ? id : "<invalid>"): not a read-only order"
         case .tooManyPages: "too many continuation pages"
         case .dialogClosed: "the FinTS dialog has already ended"
+        case .scaNotApproved(let codes):
+            "the bank reports the approval as not given: \(codes.map(\.description).joined(separator: ", "))"
+        case .scaTimedOut: "the approval was not given within 7 minutes"
+        case .scaCancelled: "the approval was cancelled"
+        case .scaPollLimit: "the approval was not given within the bank's number of status requests"
+        case .tanRejected(let codes):
+            "the bank rejected the TAN: \(codes.map(\.description).joined(separator: ", ")); it is not sent again"
         case .transportFailed(let step): "no reply from the bank to dialog \(step)"
         case .invalidRequest(let step, let error): "could not build the request for dialog \(step): \(error)"
         case .invalidResponse(let step, let error): "unreadable bank response to dialog \(step): \(error)"

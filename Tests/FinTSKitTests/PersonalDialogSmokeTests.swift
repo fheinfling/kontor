@@ -47,7 +47,7 @@ struct PersonalDialogSmokeTests {
     }
     private func open(_ bank: FakeBank) async throws -> PersonalDialog {
         let environment = DialogEnvironment(
-            send: { try await bank.receive($0) }, event: { _ in },
+            send: { try await bank.receive($0) }, sleep: { _ in }, confirm: { true }, readTAN: { nil }, event: { _ in },
             now: { Date(timeIntervalSince1970: 1_700_000_000) }, timeZone: try #require(TimeZone(secondsFromGMT: 0)))
         return try await PersonalDialog.open(
             user: try FinTSUser(bankCode: "12345678", userID: "TESTUSER1", customerID: "TESTCUST1"),
