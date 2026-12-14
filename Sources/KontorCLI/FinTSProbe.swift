@@ -75,9 +75,10 @@ extension KontorCommandLine {
         func number(_ value: Int?) -> String { value.map(String.init) ?? "?" }
         func yes(_ value: Bool) -> String { value ? "yes" : "no" }
         func offered(_ id: String) -> String? {
-            bank.transactions[id].map { versions in
-                list(versions) + (bank.pinTan?.tanRequired[id].map { "; TAN required: " + yes($0) } ?? "")
-            }
+            guard let versions = bank.transactions[id] else { return nil }
+            var text = list(versions)
+            if let required = bank.pinTan?.tanRequired[id] { text += "; TAN required: " + yes(required) }
+            return text
         }
         // Formals p.126: 0 means the bank sets no message size limit.
         var limitParts = limits.messageKiB.map { [$0 == 0 ? "message size not limited" : "message \($0) KiB"] } ?? []
@@ -91,7 +92,11 @@ extension KontorCommandLine {
             if let same = access.first(where: { $0.address == url.absoluteString }) {
                 // Formals p.122: MIM and UUE are the only filter codes; anything else is not printed.
                 let filter = same.filter.flatMap { ["MIM", "UUE"].contains($0) ? $0 : nil }
-                https = "same URL as used" + (filter.map { ", filter \($0)" + (same.filterVersion.map { " \($0)" } ?? "") } ?? "")
+                https = "same URL as used"
+                if let filter {
+                    https += ", filter \(filter)"
+                    if let version = same.filterVersion { https += " \(version)" }
+                }
             }
         }
         lines += line("https access", [https])
@@ -103,9 +108,9 @@ extension KontorCommandLine {
             let approval = bank.hitansVersions.contains(7)
                 ? " (7 needed for app approval)" : " (no version 7: app approval unavailable)"
             lines += line("HKTAN", ["versions " + list(bank.hitansVersions) + approval])
-            lines += line("TAN methods", bank.tanMethods.map { method in
-                "\(method.securityFunction) " + (method.dkMethod == .absent ? "" : method.dkMethod.rawValue + " ")
-                    + "\"\(method.name)\""
+            lines += line("TAN methods", bank.tanMethods.map { method -> String in
+                let kind = method.dkMethod == .absent ? "" : method.dkMethod.rawValue + " "
+                return "\(method.securityFunction) \(kind)\"\(method.name)\""
             })
             let decoupled = bank.tanMethods.compactMap { method -> String? in
                 if method.dkMethod == .decoupledPush { return "\(method.securityFunction) is DecoupledPush only (not supported)" }
@@ -114,8 +119,12 @@ extension KontorCommandLine {
                     + "first after \(polling.firstWait) s, then every \(polling.nextWait) s"
                 text += "; automatic polling: " + yes(polling.automatedPolling == true)
                 if let medium = method.mediumRequired {
-                    text += "; medium name: " + (medium == 2
-                        ? "required (2)" + (method.activeMedia.map { ", \($0) active media" } ?? "") : "not required")
+                    if medium == 2 {
+                        text += "; medium name: required (2)"
+                        if let active = method.activeMedia { text += ", \(active) active media" }
+                    } else {
+                        text += "; medium name: not required"
+                    }
                 }
                 return text
             }
@@ -125,19 +134,28 @@ extension KontorCommandLine {
         var statements: [String] = []
         if let versions = offered("HKKAZ") {
             let parameters = bank.statementParameters["HKKAZ"]
-            statements.append("HKKAZ (MT940) " + versions + (parameters?.storageDays.map { "; \($0) days" } ?? "")
-                + (parameters.map { "; all accounts: \(yes($0.allAccountsAllowed)); entry count: \(yes($0.entryCountAllowed))" } ?? ""))
+            var text = "HKKAZ (MT940) " + versions
+            if let days = parameters?.storageDays { text += "; \(days) days" }
+            if let parameters {
+                text += "; all accounts: \(yes(parameters.allAccountsAllowed)); entry count: \(yes(parameters.entryCountAllowed))"
+            }
+            statements.append(text)
         }
         if let versions = offered("HKCAZ") {
-            statements.append("HKCAZ (camt) " + versions
-                + (bank.statementParameters["HKCAZ"]?.storageDays.map { "; \($0) days" } ?? "")
-                + (bank.camtFormats.isEmpty ? "" : "; " + bank.camtFormats.joined(separator: ", "))
-                + (bank.camtOtherFormats > 0 ? "; other formats: \(bank.camtOtherFormats)" : ""))
+            var text = "HKCAZ (camt) " + versions
+            if let days = bank.statementParameters["HKCAZ"]?.storageDays { text += "; \(days) days" }
+            if !bank.camtFormats.isEmpty { text += "; " + bank.camtFormats.joined(separator: ", ") }
+            if bank.camtOtherFormats > 0 { text += "; other formats: \(bank.camtOtherFormats)" }
+            statements.append(text)
         }
         lines += line("statements", statements)
-        lines += line("SEPA accounts", offered("HKSPA").map { versions in
-            ["HKSPA " + versions + (bank.nationalAccountAllowed.map { "; national account form: " + ($0 ? "allowed" : "not allowed") } ?? "")]
-        } ?? [])
+        if let versions = offered("HKSPA") {
+            var text = "HKSPA " + versions
+            if let allowed = bank.nationalAccountAllowed {
+                text += "; national account form: " + (allowed ? "allowed" : "not allowed")
+            }
+            lines += line("SEPA accounts", [text])
+        }
         lines += line("depot", offered("HKWPD").map { ["HKWPD " + $0] } ?? [])
         lines += line("not parsed", bank.unparsed.isEmpty ? [] : [bank.unparsed.joined(separator: ", ")])
         return lines
