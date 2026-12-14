@@ -33,18 +33,22 @@ public enum KontorCommandLine {
     ) async -> Int32 {
         let secrets = KeychainSecretStore()
         return await run(arguments: arguments, connectors: { connectors(secrets) },
-                         openLedger: { try Ledger(path: databasePath, cipher: AppleFieldCipher(secrets: secrets)) })
+                         openLedger: { try Ledger(path: databasePath, cipher: AppleFieldCipher(secrets: secrets)) },
+                         secrets: secrets, environment: ProcessInfo.processInfo.environment)
     }
 
-    static func run(arguments: [String], connectors: () -> [any Connector],
-                    openLedger: () throws -> Ledger) async -> Int32 {
+    /// `secrets` and `environment` are passed in (never read globally below this point), so in-process tests can
+    /// never reach the real Keychain or depend on the runner's environment.
+    static func run(arguments: [String], connectors: () -> [any Connector], openLedger: () throws -> Ledger,
+                    secrets: any SecretStore, environment: [String: String]) async -> Int32 {
         guard let command = arguments.first else {
             print(usage)
             return 2
         }
         do {
             return try await execute(
-                command, Array(arguments.dropFirst()), connectors: connectors, openLedger: openLedger
+                command, Array(arguments.dropFirst()), connectors: connectors, openLedger: openLedger,
+                secrets: secrets, environment: environment
             )
         } catch {
             fputs("kontor: \(error)\n", stderr)
@@ -53,11 +57,12 @@ public enum KontorCommandLine {
     }
 
     static func execute(_ command: String, _ arguments: [String], connectors: () -> [any Connector],
-                        openLedger: () throws -> Ledger) async throws -> Int32 {
+                        openLedger: () throws -> Ledger, secrets: any SecretStore,
+                        environment: [String: String]) async throws -> Int32 {
         switch command {
         case "fints":
             guard arguments.first == "probe" else { print(usage); return 2 }
-            try await fintsProbe(Array(arguments.dropFirst()))
+            try await fintsProbe(Array(arguments.dropFirst()), secrets: secrets, environment: environment)
         case "db-path":
             print(databasePath)
         case "egress":
@@ -119,7 +124,7 @@ public enum KontorCommandLine {
                 print("no connectors configured.")
                 return 0
             }
-            try checkEgress()
+            try checkEgress(environment: environment)
             let ledger = try openLedger()
             let engine = SyncEngine(ledger: ledger, notifier: OSAScriptNotifier())
             for result in await engine.sync(selected) {
@@ -161,7 +166,7 @@ public enum KontorCommandLine {
     /// Warns when the egress allowlist does not cover this process; refuses when `required`
     /// (every fints command) or with KONTOR_REQUIRE_EGRESS=1.
     static func checkEgress(required: Bool = false, status: EgressConfinement.Status = EgressConfinement.status(),
-                            environment: [String: String] = ProcessInfo.processInfo.environment) throws {
+                            environment: [String: String]) throws {
         guard case .unconfined(let reason) = status else { return }
         if required || environment["KONTOR_REQUIRE_EGRESS"] == "1" {
             throw CLIError.usage("refusing to connect: \(reason)")

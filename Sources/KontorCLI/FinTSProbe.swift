@@ -17,14 +17,15 @@ extension KontorCommandLine {
         guard let url = parts.url else { throw .usage("invalid FinTS URL") }
         return url
     }
-    static func fintsProbe(_ arguments: [String]) async throws {
+    static func fintsProbe(_ arguments: [String], secrets: any SecretStore, environment: [String: String],
+                           status: EgressConfinement.Status = EgressConfinement.status()) async throws {
         guard arguments.count == 2 else { throw CLIError.usage("expected fints probe BLZ URL") }
         let bankCode = arguments[0]
         do { try AnonymousDialog.validateBankCode(bankCode) }
         catch { throw CLIError.usage(error.description) }
         let url = try bankURL(arguments[1])
-        try checkEgress(required: true)
-        guard let productID = try KeychainSecretStore().getString(fintsProductIDKey) else {
+        try checkEgress(required: true, status: status, environment: environment)
+        guard let productID = try secrets.getString(fintsProductIDKey) else {
             throw CLIError.failed(
                 "no FinTS product ID in the Keychain (service com.franzheinfling.kontor, account fints.product-id); "
                     + "add it with: security add-generic-password -s com.franzheinfling.kontor -a fints.product-id -w"

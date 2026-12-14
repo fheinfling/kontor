@@ -378,7 +378,8 @@ struct FintsEgressTests {
               case .unconfined = EgressConfinement.status() else { return }
         do {
             _ = try await KontorCommandLine.execute("sync", [], connectors: { [FakeConnector()] },
-                                                    openLedger: { throw LedgerNotOpened() })
+                                                    openLedger: { throw LedgerNotOpened() },
+                                                    secrets: RecordingSecretStore(), environment: [:])
             Issue.record("Expected the ledger sentinel")
         } catch is LedgerNotOpened {
             // Passing the egress check (a warning only) reached the ledger.
@@ -389,7 +390,8 @@ struct FintsEgressTests {
         guard case .unconfined = EgressConfinement.status() else { return }
         do {
             _ = try await KontorCommandLine.execute("fints", ["probe", "12345678", endpoint], connectors: { [] },
-                                                    openLedger: { throw LedgerNotOpened() })
+                                                    openLedger: { throw LedgerNotOpened() },
+                                                    secrets: RecordingSecretStore(), environment: [:])
             Issue.record("Expected refusal")
         } catch let error as CLIError {
             guard case .usage(let text) = error else { Issue.record("Expected usage error"); return }

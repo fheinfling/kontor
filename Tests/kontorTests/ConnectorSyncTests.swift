@@ -46,7 +46,8 @@ private struct FakeConnector: Connector {
 
     let status = await KontorCommandLine.run(
         arguments: ["sync"], connectors: { [FakeConnector()] },
-        openLedger: { try Ledger(path: path, cipher: TestFieldCipher()) }
+        openLedger: { try Ledger(path: path, cipher: TestFieldCipher()) },
+        secrets: RecordingSecretStore(), environment: [:]
     )
 
     #expect(status == 0)
@@ -65,7 +66,8 @@ private struct FakeConnector: Connector {
 
     let status = await KontorCommandLine.run(
         arguments: ["sync"], connectors: { [FakeConnector(), FakeConnector()] },
-        openLedger: { try Ledger(path: path, cipher: TestFieldCipher()) }
+        openLedger: { try Ledger(path: path, cipher: TestFieldCipher()) },
+        secrets: RecordingSecretStore(), environment: [:]
     )
 
     #expect(status == 1)
