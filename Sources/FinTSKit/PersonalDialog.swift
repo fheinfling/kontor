@@ -68,6 +68,8 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
     private var ended = false
     /// 9800, an abort message, or a PIN-failure or lock code: the bank's timeout ends the dialog (§4.5 deviation).
     private var endForbidden = false
+    /// Earlier Auftragsreferenzen and TANs of this dialog: a later challenge must never echo them (§9).
+    private var usedSecrets: [String] = []
     /// Data segments of the reply that completed the initialisation (the UPD lives here).
     public private(set) var initializationSegments: [Segment] = []
     /// From 3920 in the first reply; empty if absent (PIN/TAN p.72).
@@ -165,14 +167,20 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
         return allowed
     }
 
-    /// Exactly one HISYN #4 in the first or the completing reply; DE2 is the customer system ID
-    /// (Formals C.8, pp.74–77). The reply HISYN arrives in is not specified, so either is accepted.
+    /// At most one HISYN #4 per reply, in the first and/or the completing reply; DE2 is the customer system ID
+    /// (Formals C.8, pp.74–77). The reply HISYN arrives in is not specified, so either is accepted; if both carry
+    /// one, they must agree.
     private func systemID(_ replies: (first: Reply, complete: Reply)) async throws(FinTSDialogError) -> String {
         var messages = [replies.first.message]
         if replies.complete.message.messageNumber != replies.first.message.messageNumber { messages.append(replies.complete.message) }
-        let found = messages.flatMap { $0.segments.filter { $0.id == "HISYN" } }
-        guard found.count == 1, found[0].version == 4, let value = try? found[0].an(2), isPlainAN(value, maximum: 30),
-              value != "0" else {
+        let perMessage = messages.map { $0.segments.filter { $0.id == "HISYN" } }
+        let values = perMessage.flatMap { $0 }.map { segment -> String? in
+            guard segment.version == 4, let value = try? segment.an(2), isPlainAN(value, maximum: 30), value != "0"
+            else { return nil }
+            return value
+        }
+        guard perMessage.allSatisfy({ $0.count <= 1 }), let value = values.first ?? nil,
+              values.allSatisfy({ $0 == value }) else {
             await end()
             throw .unexpectedResponse(.initialization, .missingSystemID)
         }
@@ -234,8 +242,9 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
         let newSystemIDs = reply.message.segments.filter { $0.id == "HISYN" }.compactMap { try? $0.an(2) }
         let display = challenge.map { text in
             Self.displaySafe(text, scrubbing: [product.id, user.userID, user.customerID, systemID, dialogID, reference,
-                                               pin.text].compactMap { $0 } + newSystemIDs)
+                                               pin.text].compactMap { $0 } + newSystemIDs + usedSecrets)
         }
+        usedSecrets.append(reference)
         if method.dkMethod == .decoupled {
             // PIN/TAN B.4.3.4, p.54: 3955 signals decoupled approval, 3957 a push the product cannot receive.
             guard !codes.contains("3957") else { throw .scaUnsupported(.push) }
@@ -253,6 +262,7 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
     private func enterTAN(reference: String, challenge: String?, step: DialogStep) async throws(FinTSDialogError) -> Reply {
         environment.event(.tanRequested(challenge: challenge))
         guard let tan = await environment.readTAN() else { throw .scaCancelled }
+        usedSecrets.append(tan.text)
         let reply = try await exchange(step, rejection: { .tanRejected($0) }) { context throws(FinTSError) in
             try PersonalMessage.submitTAN(context, reference: reference, tan: tan)
         }

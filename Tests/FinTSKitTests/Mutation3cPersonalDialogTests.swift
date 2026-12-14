@@ -117,6 +117,30 @@ struct Mutation3cPersonalDialogTests {
         #expect(shown.contains("Neues Geraet ") && !shown.contains(newID))
     }
 
+    @Test func anEarlierTANAndReferenceAreScrubbedFromALaterChallenge() async throws {
+        // Review finding: the scrub list must cover every TAN and Auftragsreferenz used earlier in the dialog.
+        let later = "SNTLREF9"
+        let echo = "Again \(DFx.tan) \(DFx.reference) end"
+        let rig = Rig([DFx.initStep(.required(challenge: "first", with3955: false)), DFx.submitted(),
+                       DFx.orderStep(.required(ref: later, challenge: echo, with3955: false)),
+                       DFx.tanStep("2", codes: [Code("0020")], ref: later, data: [DFx.balance])],
+                      tans: [DFx.tan, "SNTLTAN2"])
+        let dialog = try #require(try await rig.open(try DFx.entryBPD(), sf: 923).value)
+        _ = try #require(await order(dialog, saldo()).value)
+        let shown = allText(rig.trace.events)
+        #expect(shown.contains("Again ") && shown.contains(" end"))
+        #expect(!shown.contains(DFx.tan) && !shown.contains(DFx.reference))
+    }
+
+    @Test func aSystemIDRepeatedInBothRepliesIsAcceptedWhenTheyAgree() async throws {
+        let same = Rig([DFx.initStep(.required(), syn: "SNTLSYS08"), DFx.approved(syn: "SNTLSYS08")])
+        #expect(try await same.synchronize(try DFx.decoupledBPD()).value?.systemID == "SNTLSYS08")
+        let differ = Rig([DFx.initStep(.required(), syn: "SNTLSYS08"), DFx.approved(syn: "SNTLSYS09")])
+        #expect(try await differ.synchronize(try DFx.decoupledBPD()).failure
+                == .unexpectedResponse(.initialization, .missingSystemID))
+        #expect(await differ.counts().ends == 1)
+    }
+
     // MARK: displaySafe (design §9; adjudication 1: clean, then scrub, then cut)
 
     @Test func everyLineBreakBecomesItsOwnSpace() {
