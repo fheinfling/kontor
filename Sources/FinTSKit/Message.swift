@@ -38,7 +38,7 @@ public struct FinTSMessage: Sendable, Equatable, CustomStringConvertible, Custom
     public init(parsing data: Data) throws(FinTSError) {
         guard data.count <= FinTSLimit.messageBytes.value else { throw .limitExceeded(.messageBytes) }
         guard data.starts(with: "HNHBK:1:".utf8) else { throw .invalidMessage(.missingHeader) }
-        let (outer, starts) = try FinTSSyntax.parseLocated(data)
+        let (outer, starts, outerFields) = try FinTSSyntax.parseLocated(data)
         guard let first = outer.first else { throw .invalidMessage(.missingHeader) }
         let header = try Self.header(first)
         guard header.version == 300 else { throw .invalidMessage(.unsupportedVersion) }
@@ -59,7 +59,8 @@ public struct FinTSMessage: Sendable, Equatable, CustomStringConvertible, Custom
             else { throw .invalidMessage(.invalidEnvelope) }
             // The lexer measured the trailer start; only HNVSD's terminator follows its payload.
             let payloadStart = starts[3] - 1 - payload.count
-            do { body = try FinTSSyntax.parse(payload) } catch {
+            // The payload continues the outer field count, so nesting cannot reset the cap.
+            do { body = try FinTSSyntax.parseLocated(payload, fieldsUsed: outerFields).segments } catch {
                 if case .syntax(let violation, let offset) = error { throw .syntax(violation, offset: payloadStart + offset) }
                 throw error
             }
