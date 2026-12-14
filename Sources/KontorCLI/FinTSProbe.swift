@@ -78,7 +78,8 @@ extension KontorCommandLine {
                 list(versions) + (bank.pinTan?.tanRequired[id].map { "; TAN required: " + yes($0) } ?? "")
             }
         }
-        var limitParts = limits.messageKiB.map { ["message \($0) KiB"] } ?? []
+        // Formals p.126: 0 means the bank sets no message size limit.
+        var limitParts = limits.messageKiB.map { [$0 == 0 ? "message size not limited" : "message \($0) KiB"] } ?? []
         if timeouts != [nil, nil] {
             limitParts.append("dialog timeout \(number(timeouts[0]))-\(number(timeouts[1])) s")
         }

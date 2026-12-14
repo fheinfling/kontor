@@ -181,7 +181,8 @@ struct BankParametersSummaryTests {
 
     @Test func manualAndAutomatedFlagsAreOptionalForDecoupled() { check {
         let bank = try parse([hibpa(), hitans(7, groups: [
-            group7("921", dk: "Decoupled", name: "TestApp", decoupled: ["30", "5", "2"]),
+            // fields 25-26 empty (a non-final group keeps its full stride of 26)
+            group7("921", dk: "Decoupled", name: "TestApp", decoupled: ["30", "5", "2", "", ""]),
             group7("922", dk: "Decoupled", name: "TestApp2", decoupled: ["10", "3", "1", "N", "N"])
         ])])
         equal(bank.method(921)?.decoupled?.maximumStatusRequests, 30)

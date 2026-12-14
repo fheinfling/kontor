@@ -97,4 +97,14 @@ struct BPDSummarySmokeTests {
         }
         try KontorCommandLine.checkEgress(required: true, status: .confined(group: "kontor"), environment: [:])
     }
+
+    @Test func zeroMessageSizeMeansNotLimited() async throws {
+        var parameters = bpd
+        parameters[0] = segment("HIBPA", 3, [["7"], ["280", "12345678"], ["Testbank"], ["1"], ["1"], ["300"], ["0"]])
+        let bank = Replies(try replies(parameters))
+        let output = try await KontorCommandLine.probe(
+            bankCode: "12345678", url: try #require(URL(string: "https://fints.testbank.example/")),
+            productID: "TESTPRODUCTID", send: { await bank.send($0) })
+        #expect(output.contains("limits:        message size not limited\n"))
+    }
 }
