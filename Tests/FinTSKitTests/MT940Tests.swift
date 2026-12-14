@@ -370,6 +370,19 @@ struct MT940Tests {
         #expect(e.counterpartyName == "SNTLNAME")
     }
 
+    @Test func everySepaIdentifierEndsThePrecedingValue() throws {
+        let e = try onlyEntry(single([
+            ":61:261230D1,00NTRFNONREF",
+            ":86:105?20EREF+SNTLE2E?21COAM+1,50?22MREF+SNTLMAN?23OAMT+2,50?24CRED+SNTLCRED",
+            "?25IBAN+DE00123456781234567890?26SVWZ+SNTLREMIT?27ABWE+SNTLULTIMATE?28DEBT+SNTLDEBT",
+            "?29BIC+SNTLBIC00",
+        ], closing: "D261230EUR1,00"))
+        #expect(e.endToEndReference == "SNTLE2E")
+        #expect(e.mandateReference == "SNTLMAN")
+        #expect(e.creditorID == "SNTLCRED")
+        #expect(e.purpose == "SNTLREMIT")
+    }
+
     @Test func identifierContinuedAcrossSubfieldsIsReassembled() throws {
         let e = try onlyEntry(single([
             ":61:261230D1,00NTRFNONREF",

@@ -93,7 +93,9 @@ private let openOnly: Set = [":61:", ":62F:", ":62M:"]
 private let continuations = [":61:": 1, ":86:": Int.max]
 /// DF p196, p222–223.
 private let subfieldKeys = Set([0, 10] + Array(20...34) + Array(60...63))
-private let sepaIdentifiers = ["EREF+", "KREF+", "MREF+", "CRED+", "DEBT+", "SVWZ+", "ABWA+"]
+/// DF p222–223: every SEPA identifier; an unlisted one would be appended to the preceding value.
+private let sepaIdentifiers = ["EREF+", "KREF+", "MREF+", "CRED+", "DEBT+", "COAM+", "OAMT+", "SVWZ+", "ABWA+", "ABWE+",
+                               "IBAN+", "BIC+"]
 
 private func isDigit(_ byte: UInt8) -> Bool { (Byte.zero...Byte.nine).contains(byte) }
 private func isUpper(_ byte: UInt8) -> Bool { (Byte.uppercaseA...Byte.uppercaseZ).contains(byte) }
