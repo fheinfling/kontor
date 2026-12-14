@@ -20,10 +20,10 @@ public enum KontorCommandLine {
 
         environment:
           KONTOR_DB=<path>          overrides the database path
-          KONTOR_REQUIRE_EGRESS=1   refuse to sync or probe unless the egress allowlist applies to this process
+          KONTOR_REQUIRE_EGRESS=1   refuse to sync unless the egress allowlist applies to this process
 
         The FinTS product ID is sent to the URL given; a mistyped host receives it.
-        Run probes with KONTOR_REQUIRE_EGRESS=1 and the bank host in the egress allowlist.
+        fints commands always require the egress allowlist, with the bank host in it.
         """
 
     /// Runs one invocation and returns its exit status. `arguments` excludes the program name. `sync` calls
@@ -158,10 +158,12 @@ public enum KontorCommandLine {
         return 0
     }
 
-    /// Warns when the egress allowlist does not cover this process; refuses with KONTOR_REQUIRE_EGRESS=1.
-    static func checkEgress() throws {
-        guard case .unconfined(let reason) = EgressConfinement.status() else { return }
-        if ProcessInfo.processInfo.environment["KONTOR_REQUIRE_EGRESS"] == "1" {
+    /// Warns when the egress allowlist does not cover this process; refuses when `required`
+    /// (every fints command) or with KONTOR_REQUIRE_EGRESS=1.
+    static func checkEgress(required: Bool = false, status: EgressConfinement.Status = EgressConfinement.status(),
+                            environment: [String: String] = ProcessInfo.processInfo.environment) throws {
+        guard case .unconfined(let reason) = status else { return }
+        if required || environment["KONTOR_REQUIRE_EGRESS"] == "1" {
             throw CLIError.usage("refusing to connect: \(reason)")
         }
         fputs("kontor: warning: \(reason)\n", stderr)

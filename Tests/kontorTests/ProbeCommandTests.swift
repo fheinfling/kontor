@@ -53,7 +53,7 @@ struct ProbeCommandTests {
     @Test func shortSummaryMatchesExpectedOutput() async {
         await check {
             let bank = Replies(try replies())
-            let output = try await KontorCommandLine.probe(bankCode: "12345678",
+            let output = try await KontorCommandLine.probe(bankCode: "12345678", url: try #require(URL(string: "https://fints.testbank.example/")),
                                                   productID: productID, send: { try await bank.send($0) })
             let expected = """
                 anonymous FinTS dialog with bank code 12345678 completed
@@ -61,6 +61,8 @@ struct ProbeCommandTests {
                 bank code:     12345678 (as requested)
                 BPD version:   7
                 FinTS:         300
+                limits:        not given
+                https access:  not in the BPD
                 feedback:      init 0010, 3050 (HKVVB), 3076 (HKTAN); end 0100
                 """
             equal(output, expected)
@@ -71,7 +73,7 @@ struct ProbeCommandTests {
     @Test func summaryDescribesDifferentBankData() async {
         await check {
             let bank = Replies(try replies(bankCode: "87654321"))
-            let output = try await KontorCommandLine.probe(bankCode: "12345678",
+            let output = try await KontorCommandLine.probe(bankCode: "12345678", url: try #require(URL(string: "https://fints.testbank.example/")),
                                                   productID: productID, send: { try await bank.send($0) })
             let namesMismatch = output.contains("87654321 (differs from the requested 12345678)")
             #expect(namesMismatch)

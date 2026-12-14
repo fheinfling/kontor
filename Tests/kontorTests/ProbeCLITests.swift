@@ -83,7 +83,7 @@ struct ProbeCLITests {
 
     @Test func shortHIBPASummaryHasExactOutputAndNoFeedbackText() async { await check {
         let bank = successfulBank()
-        let result = try await KontorCommandLine.probe(bankCode: "12345678", productID: productID,
+        let result = try await KontorCommandLine.probe(bankCode: "12345678", url: url(), productID: productID,
                                                send: { try await bank.send($0) })
         let expected = """
             anonymous FinTS dialog with bank code 12345678 completed
@@ -91,6 +91,8 @@ struct ProbeCLITests {
             bank code:     12345678 (as requested)
             BPD version:   7
             FinTS:         300
+            limits:        not given
+            https access:  not in the BPD
             feedback:      init 0010, 3050 (HKVVB), 3076 (HKTAN); end 0100
             """
         equal(result, expected)
@@ -100,7 +102,7 @@ struct ProbeCLITests {
 
     @Test func echoedProductIDIsScrubbedFromEveryOccurrenceInSummary() async { await check {
         let bank = successfulBank(name: "Testbank TESTPRODUCTID TESTPRODUCTID")
-        let result = try await KontorCommandLine.probe(bankCode: "12345678", productID: productID,
+        let result = try await KontorCommandLine.probe(bankCode: "12345678", url: url(), productID: productID,
                                                send: { try await bank.send($0) })
         equal(result.contains("Testbank <product-id> <product-id>"), true)
         hidden(result)
@@ -112,7 +114,7 @@ struct ProbeCLITests {
             let bank = Bank([scenario == 0 ? Data("HNHBK:TESTPRODUCTID".utf8)
                              : reply("HIRMG:2:2+9800::FIXTURE-ECHO TESTPRODUCTID'", count: 1, number: 1)])
             do {
-                _ = try await KontorCommandLine.probe(bankCode: "12345678", productID: productID, send: {
+                _ = try await KontorCommandLine.probe(bankCode: "12345678", url: url(), productID: productID, send: {
                     if scenario == 2 { throw EchoError() }
                     return try await bank.send($0)
                 })
@@ -137,7 +139,7 @@ struct ProbeCLITests {
         let wire = Data((prefix + String(repeating: "0", count: 12 - size.count) + size + tail).utf8)
         let bank = Bank([wire.base64EncodedData()])
         do {
-            _ = try await KontorCommandLine.probe(bankCode: "12345678", productID: productID, send: {
+            _ = try await KontorCommandLine.probe(bankCode: "12345678", url: url(), productID: productID, send: {
                 let request = try FinTSMessage(parsing: FinTSHTTPBody.decode($0))
                 equal(request.segments.map(\.id), ["HKIDN", "HKVVB", "HKTAN"])
                 return try await bank.send($0)
@@ -165,12 +167,12 @@ struct ProbeCLITests {
         let output: String
         let errors: String
     }
-    private func command(_ arguments: [String]) throws -> ProcessResult {
+    private func command(_ arguments: [String], requireEgress: Bool = true) throws -> ProcessResult {
         let process = Process()
         process.executableURL = Bundle(for: TestBundle.self).bundleURL.deletingLastPathComponent().appendingPathComponent("kontor")
         process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
-        environment["KONTOR_REQUIRE_EGRESS"] = "1"
+        environment["KONTOR_REQUIRE_EGRESS"] = requireEgress ? "1" : nil
         environment["KONTOR_DB"] = "/dev/null/kontor.db"
         process.environment = environment
         let output = Pipe(), errors = Pipe()
@@ -237,12 +239,15 @@ struct ProbeCLITests {
         let unconfined = confinement.status == 1 && confinement.output.hasPrefix("unconfined:")
         equal(unconfined, true)
         guard unconfined else { return }
-        let result = try command(["fints", "probe", "12345678", endpoint])
-        equal(result.status, 1)
-        equal(result.output, "")
-        equal(result.errors.hasPrefix("kontor: refusing to connect:"), true)
-        equal(result.errors.lowercased().contains("keychain"), false)
-        hidden(result.errors)
+        // fints commands require the allowlist whatever the environment says.
+        for requireEgress in [true, false] {
+            let result = try command(["fints", "probe", "12345678", endpoint], requireEgress: requireEgress)
+            equal(result.status, 1)
+            equal(result.output, "")
+            equal(result.errors.hasPrefix("kontor: refusing to connect:"), true)
+            equal(result.errors.lowercased().contains("keychain"), false)
+            hidden(result.errors)
+        }
     } }
 }
 

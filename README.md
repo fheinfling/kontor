@@ -62,7 +62,7 @@ sudo install -m 2755 -o root -g kontor .build/release/kontor /usr/local/bin/kont
 ```
 `kontor egress` prints `confined: effective group 'kontor'` when the pf allowlist applies. `kontor schedule` registers a launch agent that runs this binary every 4 hours and at login.
 
-`KONTOR_REQUIRE_EGRESS=1` makes `kontor sync` and `kontor fints probe` refuse to connect unconfined. Once the allowlist is installed, run `/usr/local/bin/kontor schedule --require-egress` to put it in the launch agent's environment. Re-scheduling later keeps it, along with any other `EnvironmentVariables` already in the plist.
+`kontor fints probe` always refuses to connect unconfined; `KONTOR_REQUIRE_EGRESS=1` makes `kontor sync` refuse too. Once the allowlist is installed, run `/usr/local/bin/kontor schedule --require-egress` to put it in the launch agent's environment. Re-scheduling later keeps it, along with any other `EnvironmentVariables` already in the plist.
 
 Data lives in `~/Library/Application Support/kontor/kontor.db` (mode 0600). Account names,
 providers and masked IBANs; balances; holding names, ISINs, quantities, prices and values;
