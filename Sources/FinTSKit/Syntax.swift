@@ -85,11 +85,13 @@ public enum FinTSSyntax {
     public static func parse(_ data: Data) throws(FinTSError) -> [Segment] {
         try parseLocated(data).segments
     }
-    static func parseLocated(_ data: Data) throws(FinTSError) -> (segments: [Segment], starts: [Int]) {
+    /// `fieldsUsed` continues a budget already spent, so nested payloads share one `FinTSLimit.fields`.
+    static func parseLocated(_ data: Data, fieldsUsed: Int = 0) throws(FinTSError)
+        -> (segments: [Segment], starts: [Int], fields: Int) {
         guard data.count <= FinTSLimit.messageBytes.value else { throw .limitExceeded(.messageBytes) }
-        var lexer = Lexer(bytes: Array(data))
+        var lexer = Lexer(bytes: Array(data), fields: fieldsUsed)
         let segments = try lexer.parse()
-        return (segments, lexer.starts)
+        return (segments, lexer.starts, lexer.fields)
     }
     public static func serialize(_ segments: [Segment]) throws(FinTSError) -> Data {
         var writer = Writer()
@@ -120,9 +122,10 @@ public enum FinTSSyntax {
 
 private struct Lexer {
     let bytes: [UInt8]
+    var fields: Int
     var index = 0
-    var fields = 0
     var starts: [Int] = []
+    init(bytes: [UInt8], fields: Int) { self.bytes = bytes; self.fields = fields }
 
     mutating func parse() throws(FinTSError) -> [Segment] {
         guard !bytes.isEmpty else { throw .syntax(.unexpectedEnd, offset: 0) }

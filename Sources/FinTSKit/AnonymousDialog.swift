@@ -34,12 +34,21 @@ public struct ProbeResult: Sendable, Equatable, CustomStringConvertible,
 public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertible,
                               CustomDebugStringConvertible, CustomReflectable {
     case invalidBankCode, invalidProduct, bodyTooLarge, bodyNotBase64, bodyIsRawFinTS
+    case invalidUser, invalidPIN, invalidTAN, invalidSecurityFunction
     case bankRejected(DialogStep, [FeedbackCode])
     case unexpectedResponse(DialogStep, ResponseViolation)
     case bankParameters(FinTSError)
     public var description: String {
         switch self {
         case .invalidBankCode: "bank code must be exactly 8 ASCII digits"
+        case .invalidUser:
+            "invalid FinTS user or customer ID: require 1–30 Latin-1 characters, no line breaks or boundary spaces, "
+                + "and not the anonymous ID"
+        case .invalidPIN: "invalid PIN: require 1–99 Latin-1 characters, no line breaks or boundary spaces"
+        case .invalidTAN: "invalid TAN: require 1–99 Latin-1 characters, no line breaks or boundary spaces"
+        case .invalidSecurityFunction:
+            "invalid security setup: require a two-step security function 900–997 and, if set, "
+                + "a TAN medium name of 1–32 Latin-1 characters without line breaks or boundary spaces"
         case .invalidProduct:
             "invalid FinTS product ID or version: require 1–25 / 1–5 Latin-1 characters, "
                 + "no line breaks or boundary spaces"
