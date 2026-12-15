@@ -349,12 +349,19 @@ extension Result {
     var failure: Failure? { if case .failure(let error) = self { error } else { nil } }
 }
 
+final class Hooks: @unchecked Sendable {
+    var whileReadingTAN: (@Sendable () async -> Void)?
+    var whileConfirming: (@Sendable () async -> Void)?
+}
+
 final class Rig: @unchecked Sendable {
     let trace = Trace(), clock = TestClock()
     let bank: FakeBank
     private let confirms: Queue<Bool>, tans: Queue<String?>
     /// Seconds the injected clock advances for each `confirm()` (a user who takes their time).
     var confirmDelay: TimeInterval = 0
+    /// Code run inside `readTAN()` / `confirm()` while the dialog is suspended there (actor reentrancy tests).
+    let hooks = Hooks()
 
     init(_ steps: [FakeBank.Step], end: FakeBank.Step? = nil, confirms: [Bool] = [], tans: [String?] = []) {
         let trace = self.trace
@@ -364,16 +371,21 @@ final class Rig: @unchecked Sendable {
 
     func environment() -> DialogEnvironment {
         let trace = self.trace, clock = self.clock, bank = self.bank, confirms = self.confirms, tans = self.tans
-        let delay = confirmDelay
+        let delay = confirmDelay, hooks = self.hooks
         return DialogEnvironment(
             send: { try await bank.send($0) },
             sleep: { duration in
                 let seconds = Int(duration.components.seconds)
                 trace.add(.sleep(seconds)); clock.advance(TimeInterval(seconds))
             },
-            confirm: { trace.add(.confirm); clock.advance(delay); return confirms.next() ?? true },
+            confirm: {
+                trace.add(.confirm); clock.advance(delay)
+                await hooks.whileConfirming?()
+                return confirms.next() ?? true
+            },
             readTAN: {
                 trace.add(.readTAN)
+                await hooks.whileReadingTAN?()
                 guard let entry = tans.next(), let text = entry else { return nil }
                 return try? FinTSTAN(text)
             },

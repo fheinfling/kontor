@@ -13,7 +13,7 @@ public struct FinTSProduct: Sendable, CustomStringConvertible, CustomDebugString
     public var debugDescription: String { description }
     public var customMirror: Mirror { Mirror(self, children: [:]) }
 }
-public enum DialogStep: Sendable, Equatable { case initialization, synchronization, order, statusRequest, end }
+public enum DialogStep: Sendable, Equatable { case initialization, order, statusRequest, end }
 public enum ResponseViolation: Sendable, Equatable {
     case encrypted, messageNumber, missingReference, referenceMismatch, dialogID, missingBankParameters
     case unencrypted, abortWithoutError, missingTANResponse, unclearAuthentication, missingSystemID, invalidContinuation
@@ -43,7 +43,7 @@ public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertibl
     case bankParameters(FinTSError)
     case invalidSystemID, pinTanNotOffered, pinLengthRejected(Int?, Int?), scaUnsupported(SCAIssue)
     case methodNotAllowed([Int]), authenticationFailed(String), accessLocked(String), bankAborted([FeedbackCode])
-    case notReadOnly(String), tooManyPages, dialogClosed
+    case notReadOnly(String), dialogClosed, dialogBusy
     case scaNotApproved([FeedbackCode]), scaTimedOut, scaCancelled, scaPollLimit, tanRejected([FeedbackCode])
     case transportFailed(DialogStep), invalidRequest(DialogStep, FinTSError), invalidResponse(DialogStep, FinTSError)
     public var description: String {
@@ -80,7 +80,7 @@ public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertibl
         case .accessLocked(let code): "bank reports the access as locked (\(code))"
         case .bankAborted(let codes): "bank aborted the dialog: \(codes.map(\.description).joined(separator: ", "))"
         case .notReadOnly(let id): "refusing to send \(validSegmentID(id) ? id : "<invalid>"): not a read-only order"
-        case .tooManyPages: "too many continuation pages"
+        case .dialogBusy: "another order is still in progress in this FinTS dialog"
         case .dialogClosed: "the FinTS dialog has already ended"
         case .scaNotApproved(let codes):
             "the bank reports the approval as not given: \(codes.map(\.description).joined(separator: ", "))"

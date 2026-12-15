@@ -141,6 +141,43 @@ struct Mutation3cPersonalDialogTests {
         #expect(await differ.counts().ends == 1)
     }
 
+    // MARK: actor reentrancy (review nit): nothing with the PIN or a TAN after HKEND, one order at a time
+
+    @Test func endWhileWaitingForATANSendsNoTANAfterHKEND() async throws {
+        let rig = Rig([DFx.initStep(.exempt), DFx.orderStep(.required(with3955: false)),
+                       DFx.tanStep("2", codes: [Code("0020")], data: [DFx.balance])], tans: [DFx.tan])
+        let dialog = try #require(try await rig.open(try DFx.entryBPD(), sf: 923).value)
+        rig.hooks.whileReadingTAN = { await dialog.end() }
+        #expect(await order(dialog, saldo()).failure == .dialogClosed)
+        let sent = await rig.sent()
+        #expect(sent.count == 3 && sent.last?.isEnd == true)
+        #expect(!sent.contains { $0.userSignature == [.text(DFx.pin), .text(DFx.tan)] })
+    }
+
+    @Test func endWhileWaitingForAConfirmationSendsNoStatusRequest() async throws {
+        let rig = Rig([DFx.initStep(.exempt), DFx.orderStep(.required()), DFx.approved(data: [DFx.balance])],
+                      confirms: [true])
+        let dialog = try #require(try await rig.open(try DFx.decoupledBPD(automatic: "N")).value)
+        rig.hooks.whileConfirming = { await dialog.end() }
+        #expect(await order(dialog, saldo()).failure == .dialogClosed)
+        let counts = await rig.counts()
+        #expect(counts.others == 2 && counts.ends == 1)
+        #expect((await rig.sent()).last?.isEnd == true)
+    }
+
+    @Test func aSecondOrderWhileOneIsInFlightIsRefusedAndSendsNothing() async throws {
+        let rig = Rig([DFx.initStep(.exempt), DFx.orderStep(.required(with3955: false)),
+                       DFx.tanStep("2", codes: [Code("0020")], data: [DFx.balance])], tans: [DFx.tan])
+        let dialog = try #require(try await rig.open(try DFx.entryBPD(), sf: 923).value)
+        let second = Box<Result<OrderReply, FinTSDialogError>>()
+        rig.hooks.whileReadingTAN = { second.value = await order(dialog, saldo()) }
+        let first = await order(dialog, saldo())
+        #expect(second.value?.failure == .dialogBusy)
+        #expect(first.value?.segments.map(\.id) == ["HISAL"])
+        let counts = await rig.counts()
+        #expect(counts.others == 3 && counts.ends == 0)
+    }
+
     // MARK: displaySafe (design §9; adjudication 1: clean, then scrub, then cut)
 
     @Test func everyLineBreakBecomesItsOwnSpace() {
@@ -339,3 +376,5 @@ struct Mutation3cPersonalDialogTests {
         }
     }
 }
+
+final class Box<T>: @unchecked Sendable { var value: T? }

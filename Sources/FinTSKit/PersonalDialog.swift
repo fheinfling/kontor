@@ -66,6 +66,8 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
     private var dialogID: String?
     private var messageNumber = 0
     private var ended = false
+    /// One order at a time: a second order must not be sent before the first reply was checked (§4.5).
+    private var orderInFlight = false
     /// 9800, an abort message, or a PIN-failure or lock code: the bank's timeout ends the dialog (§4.5 deviation).
     private var endForbidden = false
     /// Earlier Auftragsreferenzen and TANs of this dialog: a later challenge must never echo them (§9).
@@ -192,6 +194,9 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
     func order(_ segment: Segment) async throws(FinTSDialogError) -> OrderReply {
         guard Self.readOnlyOrders.contains(segment.id) else { throw .notReadOnly(segment.id) }
         guard dialogID != nil, !ended, systemID != nil else { throw .dialogClosed }
+        guard !orderInFlight else { throw .dialogBusy }
+        orderInFlight = true
+        defer { orderInFlight = false }
         do throws(FinTSDialogError) {
             let tanSent = parameters.pinTan?.tanRequired[segment.id] != false
             let reply = try await exchange(.order) { context throws(FinTSError) in
@@ -349,6 +354,9 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
                           rejection: (([FeedbackCode]) -> FinTSDialogError)? = nil,
                           _ build: (PersonalMessage.Context) throws(FinTSError) -> FinTSMessage)
         async throws(FinTSDialogError) -> Reply {
+        // Actor reentrancy: end() may have run while this task waited for a TAN, a confirmation or a sleep.
+        // After that, nothing carrying the PIN or a TAN is sent, except the one HKEND from end() itself.
+        guard !ended || step == .end else { throw .dialogClosed }
         messageNumber += 1
         let number = messageNumber
         let context = PersonalMessage.Context(user: user, pin: pin, security: security, systemID: systemID,
