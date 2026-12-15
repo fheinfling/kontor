@@ -13,10 +13,13 @@ public struct FinTSProduct: Sendable, CustomStringConvertible, CustomDebugString
     public var debugDescription: String { description }
     public var customMirror: Mirror { Mirror(self, children: [:]) }
 }
-public enum DialogStep: Sendable, Equatable { case initialization, end }
+public enum DialogStep: Sendable, Equatable { case initialization, order, statusRequest, end }
 public enum ResponseViolation: Sendable, Equatable {
     case encrypted, messageNumber, missingReference, referenceMismatch, dialogID, missingBankParameters
+    case unencrypted, abortWithoutError, missingTANResponse, unclearAuthentication, missingSystemID, invalidContinuation
 }
+/// Why the configured two-step method cannot be used (PIN/TAN B.4.3, pp.50–55; B.5.2, pp.64–69).
+public enum SCAIssue: Sendable, Equatable { case noHKTAN7, notDecoupled, push, tanEntry, tanMediumRequired, optical }
 public struct FeedbackCode: Sendable, Equatable, CustomStringConvertible {
     public let step: DialogStep
     public let code: String
@@ -38,6 +41,11 @@ public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertibl
     case bankRejected(DialogStep, [FeedbackCode])
     case unexpectedResponse(DialogStep, ResponseViolation)
     case bankParameters(FinTSError)
+    case invalidSystemID, pinTanNotOffered, pinLengthRejected(Int?, Int?), scaUnsupported(SCAIssue)
+    case methodNotAllowed([Int]), authenticationFailed(String), accessLocked(String), bankAborted([FeedbackCode])
+    case notReadOnly(String), dialogClosed, dialogBusy
+    case scaNotApproved([FeedbackCode]), scaTimedOut, scaCancelled, scaPollLimit, tanRejected([FeedbackCode])
+    case transportFailed(DialogStep), invalidRequest(DialogStep, FinTSError), invalidResponse(DialogStep, FinTSError)
     public var description: String {
         switch self {
         case .invalidBankCode: "bank code must be exactly 8 ASCII digits"
@@ -59,6 +67,31 @@ public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertibl
             "bank rejected dialog \(step): \(codes.map(\.description).joined(separator: ", "))"
         case .unexpectedResponse(let step, let violation): "unexpected bank response to dialog \(step): \(violation)"
         case .bankParameters(let error): "dialog completed, but the bank parameters are unreadable: \(error)"
+        case .invalidSystemID:
+            "invalid customer system ID: require 1–30 Latin-1 characters, no line breaks or boundary spaces, and not 0"
+        case .pinTanNotOffered: "the bank parameters offer no PIN/TAN access"
+        case .pinLengthRejected(let minimum, let maximum):
+            "the PIN length is outside the bank's limits (\(minimum.map(String.init) ?? "?")–"
+                + "\(maximum.map(String.init) ?? "?") characters); nothing was sent"
+        case .scaUnsupported(let issue): "the TAN method cannot be used: \(issue)"
+        case .methodNotAllowed(let allowed):
+            "the TAN method is not allowed for this user; allowed: \(allowed.map(String.init).joined(separator: ", "))"
+        case .authenticationFailed(let code): "bank reports a PIN failure (\(code)); check the PIN before trying again"
+        case .accessLocked(let code): "bank reports the access as locked (\(code))"
+        case .bankAborted(let codes): "bank aborted the dialog: \(codes.map(\.description).joined(separator: ", "))"
+        case .notReadOnly(let id): "refusing to send \(validSegmentID(id) ? id : "<invalid>"): not a read-only order"
+        case .dialogBusy: "another order is still in progress in this FinTS dialog"
+        case .dialogClosed: "the FinTS dialog has already ended"
+        case .scaNotApproved(let codes):
+            "the bank reports the approval as not given: \(codes.map(\.description).joined(separator: ", "))"
+        case .scaTimedOut: "the approval was not given within 7 minutes"
+        case .scaCancelled: "the approval was cancelled"
+        case .scaPollLimit: "the approval was not given within the bank's number of status requests"
+        case .tanRejected(let codes):
+            "the bank rejected the TAN: \(codes.map(\.description).joined(separator: ", ")); it is not sent again"
+        case .transportFailed(let step): "no reply from the bank to dialog \(step)"
+        case .invalidRequest(let step, let error): "could not build the request for dialog \(step): \(error)"
+        case .invalidResponse(let step, let error): "unreadable bank response to dialog \(step): \(error)"
         }
     }
     public var debugDescription: String { description }

@@ -16,6 +16,9 @@ enum PersonalMessage {
         var messageNumber: Int
         var now: Date
         var timeZone: TimeZone
+        /// HKTAN version: the HITANS version of the configured method. Processes 2 and 4 keep their positions in
+        /// #6 and #7 (PIN/TAN B.5.1, pp.58–59; B.5.2, p.65); process S exists only in #7.
+        var tanVersion = 7
         var description: String { "PersonalMessage.Context(<redacted>)" }
         var debugDescription: String { description }
         var customMirror: Mirror { Mirror(self, children: [:]) }
@@ -35,7 +38,7 @@ enum PersonalMessage {
             Segment(id: "HKVVB", number: 0, version: 3, elements: [
                 group(String(bpdVersion)), group("0"), group("0"), group(product.id), group(product.version)
             ]),
-            tanRequest(c, for: "HKIDN")
+            try tanRequest(c, for: "HKIDN")
         ]
         if synchronize { body.append(Segment(id: "HKSYN", number: 0, version: 3, elements: [group("0")])) }
         return try signed(c, party: party, body)
@@ -46,7 +49,7 @@ enum PersonalMessage {
     static func order(_ c: Context, _ order: Segment, tanSegment: Bool) throws(FinTSError) -> FinTSMessage {
         try requireOpenDialog(c)
         let party = try systemParty(c, required: false)
-        return try signed(c, party: party, tanSegment ? [order, tanRequest(c, for: order.id)] : [order])
+        return try signed(c, party: party, tanSegment ? [order, try tanRequest(c, for: order.id)] : [order])
     }
 
     /// Decoupled status query, HKTAN process S (PIN/TAN B.4.3.4, p.54; B.5.2, p.65).
@@ -72,19 +75,25 @@ enum PersonalMessage {
                                     tan: FinTSTAN?) throws(FinTSError) -> FinTSMessage {
         try requireOpenDialog(c)
         guard isPlainAN(reference, maximum: 35), reference != "noref" else { throw .invalidArgument(.an) }
+        guard process != "S" || c.tanVersion == 7 else { throw .invalidArgument(.num) }
         let party = try systemParty(c, required: false)
-        let request = Segment(id: "HKTAN", number: 0, version: 7, elements: [
+        let request = Segment(id: "HKTAN", number: 0, version: try tanVersion(c), elements: [
             group(process), group(""), group(""), group(""), group(reference), group("N")
         ])
         return try signed(c, party: party, [request], tan: tan)
     }
 
-    /// HKTAN v7 process 4: DE3 names the segment; DE12 carries the medium only when one is set,
-    /// with DE4–11 empty (PIN/TAN B.5.2, pp.65–66).
-    private static func tanRequest(_ c: Context, for segmentID: String) -> Segment {
+    /// HKTAN process 4: DE3 names the segment; DE12 carries the medium only when one is set,
+    /// with DE4–11 empty (PIN/TAN B.5.1, pp.58–59; B.5.2, pp.65–66).
+    private static func tanRequest(_ c: Context, for segmentID: String) throws(FinTSError) -> Segment {
         var elements = [group("4"), group(segmentID)]
         if let medium = c.security.tanMedium { elements += Array(repeating: group(""), count: 8) + [group(medium)] }
-        return Segment(id: "HKTAN", number: 0, version: 7, elements: elements)
+        return Segment(id: "HKTAN", number: 0, version: try tanVersion(c), elements: elements)
+    }
+
+    private static func tanVersion(_ c: Context) throws(FinTSError) -> Int {
+        guard c.tanVersion == 6 || c.tanVersion == 7 else { throw .invalidArgument(.num) }
+        return c.tanVersion
     }
 
     private static func requireOpenDialog(_ c: Context) throws(FinTSError) {

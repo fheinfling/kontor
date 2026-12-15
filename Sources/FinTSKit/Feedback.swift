@@ -17,7 +17,21 @@ public struct Feedback: Sendable, Equatable, CustomStringConvertible, CustomDebu
     /// Verbatim while uninterpreted. Before acting on or echoing a parameter, use a strict typed
     /// reader at its source position; malformed values must fail with `.invalidValue` before sending.
     public internal(set) var parameters: [String]
+    /// The feedback element, component 1; parameter n is component n + 3 (Formals F, p.129).
+    var source: FieldPosition
     public var kind: Kind { code.first == "0" ? .success : (code.first == "3" ? .warning : .error) }
+    /// Parameter `index` (from 1) through a strict reader: `.dig` or `.an`, then `valid`; else `.invalidValue` at its
+    /// own position. Absent or empty returns nil.
+    func parameter(_ index: Int, _ format: FinTSFormat, _ valid: (String) -> Bool) throws(FinTSError) -> String? {
+        guard parameters.indices.contains(index - 1), !parameters[index - 1].isEmpty else { return nil }
+        let value = parameters[index - 1]
+        guard format == .dig ? isDigits(value) : (format == .an && isAN(value)), valid(value) else {
+            var position = source
+            position.component = index + 3
+            throw .invalidValue(position, format)
+        }
+        return value
+    }
     public var description: String { "Feedback(\(code))" }
     public var debugDescription: String { description }
     public var customMirror: Mirror { Mirror(self, children: [:]) }
@@ -50,7 +64,8 @@ extension FinTSMessage {
                 guard let text = try segment.feedbackText(element, 3) else { throw .missingValue(segment.position(element, 3)) }
                 var parameters: [String] = []
                 for componentIndex in fields.indices.dropFirst(3) { parameters.append(try segment.feedbackText(element, componentIndex + 1) ?? "") }
-                result.append(Feedback(scope: scope, code: code, text: text, referenceElement: reference, parameters: parameters))
+                result.append(Feedback(scope: scope, code: code, text: text, referenceElement: reference,
+                                       parameters: parameters, source: segment.position(element)))
             }
         }
         return result
