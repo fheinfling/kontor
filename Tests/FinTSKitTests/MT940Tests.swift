@@ -383,6 +383,16 @@ struct MT940Tests {
         #expect(e.purpose == "SNTLREMIT")
     }
 
+    @Test(arguments: ["KREF+", "DEBT+", "COAM+", "OAMT+", "ABWA+", "ABWE+", "IBAN+", "BIC+"])
+    func everyUnexposedIdentifierEndsThePurpose(_ identifier: String) throws {
+        // Review nit: each identifier kontor does not expose must still end the value before it.
+        let e = try onlyEntry(single([
+            ":61:261230D1,00NTRFNONREF",
+            ":86:105?20SVWZ+SNTLREMIT?21\(identifier)SNTLX",
+        ], closing: "D261230EUR1,00"))
+        #expect(e.purpose == "SNTLREMIT")
+    }
+
     @Test func identifierContinuedAcrossSubfieldsIsReassembled() throws {
         let e = try onlyEntry(single([
             ":61:261230D1,00NTRFNONREF",
