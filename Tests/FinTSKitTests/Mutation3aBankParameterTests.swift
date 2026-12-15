@@ -74,12 +74,12 @@ struct Mutation3aBankParameterTests {
         equal(bank.tanMethods.map(\.dkMethod), [.other, .other])
     } }
 
-    // MARK: medium fields only for v7
+    // MARK: medium fields in v6 and v7 (PIN/TAN pp.172–174: fields 19 and 21 at the same positions)
 
-    @Test func versionSixMethodsCarryNoMediumFields() { check {
+    @Test func versionSixMethodsCarryTheirMediumFields() { check {
         let bank = try parse([hibpa(), hitans(6, [group6("942", name: "OldSMS", mediumRequired: "2", activeMedia: "3")])])
-        equal(bank.method(942)?.mediumRequired, nil)
-        equal(bank.method(942)?.activeMedia, nil)
+        equal(bank.method(942)?.mediumRequired, 2)
+        equal(bank.method(942)?.activeMedia, 3)
     } }
 
     // MARK: truncation (Formals H.1 p.141)

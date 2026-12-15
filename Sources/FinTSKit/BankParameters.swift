@@ -198,10 +198,10 @@ private extension BankParameters {
             guard process == "1" || process == "2" else { throw .invalidValue(at(1), .dig) }
             let dkMethod = try segment.an(5, base + 3).map { DKMethod(rawValue: $0) ?? .other } ?? .absent
             let name = try required(segment.an(5, base + 5), at(5))
-            var mediumRequired: Int?, activeMedia: Int?, decoupled: Decoupled?
+            // PIN/TAN pp.172–174: fields 19 and 21 (TAN medium) sit at the same positions in #6 and #7.
+            let mediumRequired = try num(18), activeMedia = try num(20)
+            var decoupled: Decoupled?
             if segment.version == 7 {
-                mediumRequired = try num(18)
-                activeMedia = try num(20)
                 // PIN/TAN p.174: fields 22–24 are mandatory for Decoupled.
                 if dkMethod == .decoupled {
                     decoupled = Decoupled(maximumStatusRequests: try required(num(21), at(21)),

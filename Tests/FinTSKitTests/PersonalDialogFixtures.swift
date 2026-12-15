@@ -352,6 +352,7 @@ extension Result {
 final class Hooks: @unchecked Sendable {
     var whileReadingTAN: (@Sendable () async -> Void)?
     var whileConfirming: (@Sendable () async -> Void)?
+    var whileSending: (@Sendable () async -> Void)?
 }
 
 final class Rig: @unchecked Sendable {
@@ -373,7 +374,10 @@ final class Rig: @unchecked Sendable {
         let trace = self.trace, clock = self.clock, bank = self.bank, confirms = self.confirms, tans = self.tans
         let delay = confirmDelay, hooks = self.hooks
         return DialogEnvironment(
-            send: { try await bank.send($0) },
+            send: { body in
+                await hooks.whileSending?()
+                return try await bank.send(body)
+            },
             sleep: { duration in
                 let seconds = Int(duration.components.seconds)
                 trace.add(.sleep(seconds)); clock.advance(TimeInterval(seconds))

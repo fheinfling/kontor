@@ -178,6 +178,44 @@ struct Mutation3cPersonalDialogTests {
         #expect(counts.others == 3 && counts.ends == 0)
     }
 
+    @Test func endWhileAReplyIsPendingWaitsForItAndHonoursALockCode() async throws {
+        // Review nit: end() from another task (Ctrl-C) while an order waits for its reply must not send HKEND
+        // before that reply is checked; a lock code there forbids HKEND (§4.5).
+        let rig = Rig([DFx.initStep(.exempt), DFx.failing([Code("9931", "Synthetic lock")])])
+        let dialog = try #require(try await rig.open(try DFx.decoupledBPD()).value)
+        let cancel = Box<Task<Void, Never>>(), fired = Box<Bool>()
+        rig.hooks.whileSending = {
+            guard fired.value == nil else { return }
+            fired.value = true
+            cancel.value = Task { await dialog.end() }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(await order(dialog, saldo()).failure == .accessLocked("9931"))
+        await cancel.value?.value
+        let counts = await rig.counts()
+        #expect(counts.others == 2 && counts.ends == 0)
+    }
+
+    @Test func aRequestThatFailsToBuildConsumesNoMessageNumber() async throws {
+        // Review nit: an unserializable order field (boundary space) is refused locally; HKEND is message 2.
+        let rig = Rig([DFx.initStep(.exempt)])
+        let dialog = try #require(try await rig.open(try DFx.decoupledBPD()).value)
+        var bad = saldo()
+        bad.elements[0][0] = .text("1234567890 ")
+        guard case .invalidRequest(.order, _)? = await order(dialog, bad).failure else {
+            Issue.record("expected invalidRequest(.order)"); return
+        }
+        let sent = await rig.sent()
+        #expect(sent.count == 2 && sent[1].isEnd && sent[1].number == 2)
+    }
+
+    @Test func aRequiredMediumIsAlsoEnforcedForVersionSixMethods() async throws {
+        let rig = Rig([])
+        let bpd = try DFx.entryBPD(version: 6, mediumRequired: "2", activeMedia: "2")
+        #expect(try await rig.open(bpd, sf: 923).failure == .scaUnsupported(.tanMediumRequired))
+        #expect(await rig.counts().total == 0)
+    }
+
     // MARK: displaySafe (design §9; adjudication 1: clean, then scrub, then cut)
 
     @Test func everyLineBreakBecomesItsOwnSpace() {

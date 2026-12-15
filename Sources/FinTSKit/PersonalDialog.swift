@@ -68,6 +68,10 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
     private var ended = false
     /// One order at a time: a second order must not be sent before the first reply was checked (§4.5).
     private var orderInFlight = false
+    /// Messages sent whose reply is not yet checked; end() waits for them so HKEND never overtakes a PIN-failure
+    /// or lock reply (§4.5).
+    private var awaitingReply = 0
+    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     /// 9800, an abort message, or a PIN-failure or lock code: the bank's timeout ends the dialog (§4.5 deviation).
     private var endForbidden = false
     /// Earlier Auftragsreferenzen and TANs of this dialog: a later challenge must never echo them (§9).
@@ -357,14 +361,20 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
         // Actor reentrancy: end() may have run while this task waited for a TAN, a confirmation or a sleep.
         // After that, nothing carrying the PIN or a TAN is sent, except the one HKEND from end() itself.
         guard !ended || step == .end else { throw .dialogClosed }
-        messageNumber += 1
-        let number = messageNumber
+        let number = messageNumber + 1
         let context = PersonalMessage.Context(user: user, pin: pin, security: security, systemID: systemID,
                                               dialogID: dialogID ?? "0", messageNumber: number,
                                               now: environment.now(), timeZone: environment.timeZone,
                                               tanVersion: method.hitansVersion)
         let request: FinTSMessage, wire: Data
         do { request = try build(context); wire = try request.serialized() } catch { throw .invalidRequest(step, error) }
+        // Only a message that is actually sent consumes a number; a failed build leaves no gap.
+        messageNumber = number
+        awaitingReply += 1
+        defer {
+            awaitingReply -= 1
+            if awaitingReply == 0 { idleWaiters.forEach { $0.resume() }; idleWaiters = [] }
+        }
         let body: Data
         do { body = try await environment.send(FinTSHTTPBody.encode(wire)) } catch { throw .transportFailed(step) }
         let decoded = try FinTSHTTPBody.decode(body), message: FinTSMessage
@@ -426,6 +436,8 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
     public func end() async {
         guard !ended else { return }
         ended = true
+        // A message still waiting for its reply is checked first: a PIN-failure or lock code there forbids HKEND.
+        while awaitingReply > 0 { await withCheckedContinuation { idleWaiters.append($0) } }
         guard dialogID != nil, !endForbidden else { return }
         _ = try? await exchange(.end, PersonalMessage.end)
     }
