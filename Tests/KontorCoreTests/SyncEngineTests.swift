@@ -1,6 +1,10 @@
 import Foundation
 import Testing
 
+#if canImport(FoundationNetworking)
+import FoundationNetworking  // URLError lives here on Linux
+#endif
+
 @testable import KontorCore
 
 /// Records what the engine asked for and lets a test script failures. Locked, so it is Sendable.
