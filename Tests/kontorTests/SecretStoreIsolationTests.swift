@@ -26,48 +26,28 @@ final class RecordingSecretStore: SecretStore, @unchecked Sendable {
 @Suite struct SecretStoreIsolationTests {
     private let endpoint = "https://fints.testbank.example/"
 
-    @Test func unconfinedProbeRefusesBeforeTheSecretStoreIsRead() async {
+    @Test func probeOfAnUnlistedHostRefusesBeforeTheSecretStoreIsRead() async {
         let store = RecordingSecretStore(["fints.product-id": Data("SNTLPRODUCT".utf8)])
         do {
             try await KontorCommandLine.fintsProbe(["12345678", endpoint], secrets: store,
-                                                   egress: { .unconfined(reason: "test") })
+                                                   allowedHosts: { AllowedHosts(text: "") })
             Issue.record("Expected refusal")
-        } catch let error as CLIError {
-            guard case .usage(let text) = error else { Issue.record("Expected usage error"); return }
-            #expect(text.hasPrefix("refusing to connect: "))
+        } catch let error as HTTPSError {
+            #expect(error == .hostNotAllowed)
         } catch { Issue.record("Wrong error type; contents withheld") }
         #expect(store.reads.isEmpty)
     }
 
-    @Test func confinedProbeReadsTheInjectedStoreNotTheKeychain() async {
+    @Test func probeOfAListedHostReadsTheInjectedStoreNotTheKeychain() async {
         let store = RecordingSecretStore()
         do {
             try await KontorCommandLine.fintsProbe(["12345678", endpoint], secrets: store,
-                                                   egress: { .confined(group: "kontor") })
+                                                   allowedHosts: { AllowedHosts(text: "fints.testbank.example") })
             Issue.record("Expected the missing product ID error")
         } catch let error as CLIError {
             guard case .failed(let text) = error else { Issue.record("Expected failed error"); return }
             #expect(text.hasPrefix("no FinTS product ID in the Keychain"))
         } catch { Issue.record("Wrong error type; contents withheld") }
         #expect(store.reads == ["fints.product-id"])
-    }
-
-    @Test func unconfinedSyncRefusesBeforeTheLedgerIsOpened() async {
-        struct NoLedger: Error {}
-        struct Fake: Connector {
-            let connectionID = "fake"; let kind = ConnectionKind(rawValue: "fake")
-            func accounts() async throws -> [AccountRecord] { [] }
-            func balances() async throws -> [BalanceRecord] { [] }
-            func transactions(since: Date?) async throws -> [TransactionRecord] { [] }
-        }
-        do {
-            _ = try await KontorCommandLine.execute("sync", [], connectors: { [Fake()] }, openLedger: { throw NoLedger() },
-                                                    secrets: RecordingSecretStore(),
-                                                    egress: { .unconfined(reason: "test") })
-            Issue.record("Expected refusal")
-        } catch let error as CLIError {
-            guard case .usage(let text) = error else { Issue.record("Expected usage error"); return }
-            #expect(text.hasPrefix("refusing to connect: "))
-        } catch { Issue.record("sync reached the ledger or failed otherwise; contents withheld") }
     }
 }

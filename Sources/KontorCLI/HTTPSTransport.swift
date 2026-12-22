@@ -2,13 +2,16 @@
 import Foundation
 import FinTSKit
 
-/// PIN/TAN pp.16, 79. HTTP details are local policy: direct TLS 1.2+, no redirects or retries.
+/// PIN/TAN pp.16, 79. HTTP details are local policy: listed hosts only, direct TLS 1.2+, no redirects or retries.
 struct HTTPSTransport: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     let url: URL
     let session: URLSession
-    init(url: URL) throws(HTTPSError) { try self.init(url: url, configuration: .ephemeral) }
-    init(url: URL, configuration: URLSessionConfiguration) throws(HTTPSError) {
+    init(url: URL, allowedHosts: AllowedHosts) throws(HTTPSError) {
+        try self.init(url: url, allowedHosts: allowedHosts, configuration: .ephemeral)
+    }
+    init(url: URL, allowedHosts: AllowedHosts, configuration: URLSessionConfiguration) throws(HTTPSError) {
         guard url.scheme?.lowercased() == "https" else { throw .invalidURL }
+        guard allowedHosts.contains(url) else { throw .hostNotAllowed }
         configuration.tlsMinimumSupportedProtocolVersion = .TLSv12
         configuration.connectionProxyDictionary = [:]
         configuration.timeoutIntervalForRequest = 30
@@ -54,10 +57,13 @@ private final class RefuseRedirects: NSObject, URLSessionTaskDelegate, Sendable 
                     newRequest request: URLRequest) async -> URLRequest? { nil }
 }
 enum HTTPSError: Error, Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    case invalidURL, network(Int), status(Int), notHTTP, tooLarge
+    case invalidURL, hostNotAllowed, network(Int), status(Int), notHTTP, tooLarge
     var description: String {
         switch self {
         case .invalidURL: return "FinTS transport requires an https URL"
+        case .hostNotAllowed:
+            return "refusing to connect: the URL's host is not in the allowed-hosts list; check it against the "
+                + "bank's published address, then add it on its own line to \(AllowedHosts.path)"
         case .notHTTP: return "bank response is not HTTP"
         case .tooLarge: return "bank response larger than \(FinTSHTTPBody.maximumBytes) bytes"
         case .status(let code):
@@ -67,7 +73,7 @@ enum HTTPSError: Error, Sendable, Equatable, CustomStringConvertible, CustomDebu
             let hint = switch code {
             case -1001: "; timed out"
             case -1003: "; host not found"
-            case -1004: "; cannot connect; if confined, check the host in /etc/pf.anchors/kontor.hosts"
+            case -1004: "; cannot connect"
             case -1206 ... -1200: "; TLS handshake or server certificate failed"
             default: ""
             }

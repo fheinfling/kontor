@@ -34,33 +34,3 @@ import Testing
     let again = plain.definition(intervalSeconds: 60, logDirectory: logs, previous: edited)
     #expect(again["EnvironmentVariables"] as? [String: String] == ["KONTOR_DB": "/tmp/x.db"])
 }
-
-@Test func egressStatusNamesTheEffectiveGroup() {
-    switch EgressConfinement.status() {
-    case .confined(let group):
-        #expect(group == EgressConfinement.groupName)
-    case .unconfined(let reason):
-        #expect(reason.contains(EgressConfinement.groupName))
-    }
-}
-
-@Test func theKontorGroupAloneIsNotConfinement() {
-    guard case .unconfined(let reason) = EgressConfinement.status(group: "kontor", forbiddenConnectionIsBlocked: { false })
-    else { Issue.record("an unfiltered process counted as confined"); return }
-    #expect(reason.contains("not blocked"))
-    #expect(EgressConfinement.status(group: "kontor", forbiddenConnectionIsBlocked: { true }) == .confined(group: "kontor"))
-}
-
-@Test func anotherGroupIsUnconfinedWithoutTestingTheFilter() {
-    let status = EgressConfinement.status(group: "staff", forbiddenConnectionIsBlocked: {
-        Issue.record("the filter test ran for a process pf does not match")
-        return true
-    })
-    guard case .unconfined(let reason) = status else { Issue.record("staff counted as confined"); return }
-    #expect(reason.contains("'staff'"))
-}
-
-/// The test runner is not in the kontor group, so pf lets its connection through and the live test must say so.
-@Test func liveFilterTestReportsAnUnfilteredProcess() {
-    #expect(!EgressConfinement.forbiddenConnectionIsBlocked())
-}

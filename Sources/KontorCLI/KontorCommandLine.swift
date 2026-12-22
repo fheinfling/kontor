@@ -14,14 +14,14 @@ public enum KontorCommandLine {
           fints probe BLZ URL     anonymous FinTS dialog: fetch the bank's public parameters and print a summary
           runs                    recent sync runs
           schedule [--off]        register (or remove) the launch agent, every 4 hours
-          egress                  is this process confined by the egress allowlist? (tests the filter on loopback)
           db-path                 print the database path
 
         environment:
           KONTOR_DB=<path>          overrides the database path
 
         The FinTS product ID is sent to the URL given; a mistyped host receives it.
-        sync and fints commands always require the egress allowlist, with the provider's host in it.
+        fints commands contact only hosts listed, one per line, in
+        ~/Library/Application Support/kontor/allowed-hosts
         """
 
     /// Runs one invocation and returns its exit status. `arguments` excludes the program name. `sync` calls
@@ -32,13 +32,13 @@ public enum KontorCommandLine {
         let secrets = KeychainSecretStore()
         return await run(arguments: arguments, connectors: { connectors(secrets) },
                          openLedger: { try Ledger(path: databasePath, cipher: AppleFieldCipher(secrets: secrets)) },
-                         secrets: secrets, egress: EgressConfinement.status)
+                         secrets: secrets, allowedHosts: { .load() })
     }
 
-    /// `secrets` and `egress` are passed in (never read globally below this point), so in-process tests can
-    /// never reach the real Keychain or depend on how the runner is confined.
+    /// `secrets` and `allowedHosts` are passed in (never read globally below this point), so in-process tests can
+    /// never reach the real Keychain or depend on the runner's own list.
     static func run(arguments: [String], connectors: () -> [any Connector], openLedger: () throws -> Ledger,
-                    secrets: any SecretStore, egress: () -> EgressConfinement.Status) async -> Int32 {
+                    secrets: any SecretStore, allowedHosts: () -> AllowedHosts) async -> Int32 {
         guard let command = arguments.first else {
             print(usage)
             return 2
@@ -46,7 +46,7 @@ public enum KontorCommandLine {
         do {
             return try await execute(
                 command, Array(arguments.dropFirst()), connectors: connectors, openLedger: openLedger,
-                secrets: secrets, egress: egress
+                secrets: secrets, allowedHosts: allowedHosts
             )
         } catch {
             fputs("kontor: \(printable("\(error)"))\n", stderr)
@@ -56,21 +56,13 @@ public enum KontorCommandLine {
 
     static func execute(_ command: String, _ arguments: [String], connectors: () -> [any Connector],
                         openLedger: () throws -> Ledger, secrets: any SecretStore,
-                        egress: () -> EgressConfinement.Status) async throws -> Int32 {
+                        allowedHosts: () -> AllowedHosts) async throws -> Int32 {
         switch command {
         case "fints":
             guard arguments.first == "probe" else { print(usage); return 2 }
-            try await fintsProbe(Array(arguments.dropFirst()), secrets: secrets, egress: egress)
+            try await fintsProbe(Array(arguments.dropFirst()), secrets: secrets, allowedHosts: allowedHosts)
         case "db-path":
             print(databasePath)
-        case "egress":
-            switch egress() {
-            case .confined(let group):
-                print("confined: effective group '\(group)', and pf blocked a forbidden test connection")
-            case .unconfined(let reason):
-                print("unconfined: \(reason)")
-                return 1
-            }
         case "accounts":
             let ledger = try openLedger()
             let accounts = try await ledger.accounts(includeHidden: arguments.contains("--all"))
@@ -122,7 +114,6 @@ public enum KontorCommandLine {
                 print("no connectors configured.")
                 return 0
             }
-            try checkEgress(egress())
             let ledger = try openLedger()
             let engine = SyncEngine(ledger: ledger, notifier: OSAScriptNotifier())
             for result in await engine.sync(selected) {
@@ -156,11 +147,6 @@ public enum KontorCommandLine {
             return 2
         }
         return 0
-    }
-
-    /// Refuses unless the egress allowlist covers this process. There is no override.
-    static func checkEgress(_ status: EgressConfinement.Status) throws {
-        if case .unconfined(let reason) = status { throw CLIError.usage("refusing to connect: \(reason)") }
     }
 
     static var databasePath: String {
