@@ -167,12 +167,11 @@ struct ProbeCLITests {
         let output: String
         let errors: String
     }
-    private func command(_ arguments: [String], requireEgress: Bool = true) throws -> ProcessResult {
+    private func command(_ arguments: [String]) throws -> ProcessResult {
         let process = Process()
         process.executableURL = Bundle(for: TestBundle.self).bundleURL.deletingLastPathComponent().appendingPathComponent("kontor")
         process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
-        environment["KONTOR_REQUIRE_EGRESS"] = requireEgress ? "1" : nil
         environment["KONTOR_DB"] = "/dev/null/kontor.db"
         process.environment = environment
         let output = Pipe(), errors = Pipe()
@@ -196,7 +195,7 @@ struct ProbeCLITests {
             let result = try command(arguments)
             equal(result.status, 2)
             equal(result.output.contains("fints probe BLZ URL"), true)
-            equal(result.output.contains("KONTOR_REQUIRE_EGRESS=1"), true)
+            equal(result.output.contains("always require the egress allowlist"), true)
             equal(result.errors, "")
             hidden(result.output)
         }
@@ -239,15 +238,12 @@ struct ProbeCLITests {
         let unconfined = confinement.status == 1 && confinement.output.hasPrefix("unconfined:")
         equal(unconfined, true)
         guard unconfined else { return }
-        // fints commands require the allowlist whatever the environment says.
-        for requireEgress in [true, false] {
-            let result = try command(["fints", "probe", "12345678", endpoint], requireEgress: requireEgress)
-            equal(result.status, 1)
-            equal(result.output, "")
-            equal(result.errors.hasPrefix("kontor: refusing to connect:"), true)
-            equal(result.errors.lowercased().contains("keychain"), false)
-            hidden(result.errors)
-        }
+        let result = try command(["fints", "probe", "12345678", endpoint])
+        equal(result.status, 1)
+        equal(result.output, "")
+        equal(result.errors.hasPrefix("kontor: refusing to connect:"), true)
+        equal(result.errors.lowercased().contains("keychain"), false)
+        hidden(result.errors)
     } }
 }
 

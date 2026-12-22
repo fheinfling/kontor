@@ -6,7 +6,7 @@ import KontorApple
 import KontorCore
 @testable import KontorCLI
 
-/// Full public bank-parameter summary of `fints probe` and the mandatory egress rule for `fints` commands.
+/// Full public bank-parameter summary of `fints probe` and the mandatory egress rule.
 /// Segment layouts as in FinTSKitTests/BankParametersSummaryTests: Formals D.2 p.87, I.5 p.187;
 /// PIN/TAN B.5.2, B.8.1, D pp.171-174; Messages C.2.1, C.2.3, C.10. Synthetic Testbank values only.
 private final class SummaryBundle: NSObject {}
@@ -328,10 +328,9 @@ struct FintsEgressTests {
         let matches = actual == expected
         #expect(matches, sourceLocation: sourceLocation)
     }
-    private func refusal(required: Bool = false, status: EgressConfinement.Status,
-                         environment: [String: String]) -> String? {
+    private func refusal(_ status: EgressConfinement.Status) -> String? {
         do {
-            try KontorCommandLine.checkEgress(required: required, status: status, environment: environment)
+            try KontorCommandLine.checkEgress(status)
             return nil
         } catch let error as CLIError {
             if case .usage(let text) = error { return text }
@@ -339,28 +338,12 @@ struct FintsEgressTests {
         } catch { return "wrong type" }
     }
 
-    @Test func requiredEgressRefusesWhenUnconfinedWhateverTheEnvironmentSays() {
-        for environment in [[:], ["KONTOR_REQUIRE_EGRESS": "0"], ["KONTOR_REQUIRE_EGRESS": "1"]] {
-            equal(refusal(required: true, status: unconfined, environment: environment),
-                  "refusing to connect: \(reason)")
-        }
-    }
-
-    @Test func environmentVariableRefusesWhenUnconfined() {
-        equal(refusal(status: unconfined, environment: ["KONTOR_REQUIRE_EGRESS": "1"]), "refusing to connect: \(reason)")
-    }
-
-    @Test func notRequiredEgressOnlyWarnsWhenUnconfined() {
-        equal(refusal(status: unconfined, environment: [:]), nil)
-        equal(refusal(status: unconfined, environment: ["KONTOR_REQUIRE_EGRESS": "0"]), nil)
-        equal(refusal(required: false, status: unconfined, environment: ["OTHER": "1"]), nil)
+    @Test func unconfinedProcessIsAlwaysRefusedWithTheReason() {
+        equal(refusal(unconfined), "refusing to connect: \(reason)")
     }
 
     @Test func confinedProcessIsNeverRefused() {
-        let confined = EgressConfinement.Status.confined(group: "kontor")
-        for required in [true, false] {
-            equal(refusal(required: required, status: confined, environment: ["KONTOR_REQUIRE_EGRESS": "1"]), nil)
-        }
+        equal(refusal(.confined(group: "kontor")), nil)
     }
 
     private struct LedgerNotOpened: Error {}
@@ -372,26 +355,23 @@ struct FintsEgressTests {
         func transactions(since: Date?) async throws -> [TransactionRecord] { [] }
     }
 
-    @Test func syncStillOnlyWarnsWithoutTheEnvironmentVariable() async {
-        // Skip when the runner itself demands confinement; then sync would refuse by design.
-        guard ProcessInfo.processInfo.environment["KONTOR_REQUIRE_EGRESS"] != "1",
-              case .unconfined = EgressConfinement.status() else { return }
+    @Test func confinedSyncReachesTheLedger() async {
         do {
             _ = try await KontorCommandLine.execute("sync", [], connectors: { [FakeConnector()] },
                                                     openLedger: { throw LedgerNotOpened() },
-                                                    secrets: RecordingSecretStore(), environment: [:])
+                                                    secrets: RecordingSecretStore(),
+                                                    egress: { .confined(group: "kontor") })
             Issue.record("Expected the ledger sentinel")
         } catch is LedgerNotOpened {
-            // Passing the egress check (a warning only) reached the ledger.
+            // Passing the egress check reached the ledger.
         } catch { Issue.record("sync refused or failed before the ledger; contents withheld") }
     }
 
     @Test func probeRefusesInProcessWhenUnconfinedBeforeAnyKeychainOrNetworkUse() async {
-        guard case .unconfined = EgressConfinement.status() else { return }
         do {
             _ = try await KontorCommandLine.execute("fints", ["probe", "12345678", endpoint], connectors: { [] },
                                                     openLedger: { throw LedgerNotOpened() },
-                                                    secrets: RecordingSecretStore(), environment: [:])
+                                                    secrets: RecordingSecretStore(), egress: { unconfined })
             Issue.record("Expected refusal")
         } catch let error as CLIError {
             guard case .usage(let text) = error else { Issue.record("Expected usage error"); return }
@@ -402,14 +382,13 @@ struct FintsEgressTests {
     // MARK: processes
 
     private struct ProcessResult { let status: Int32; let output: String; let errors: String }
-    private func command(_ arguments: [String], requireEgress: Bool) throws -> ProcessResult {
+    private func command(_ arguments: [String]) throws -> ProcessResult {
         let process = Process()
         process.executableURL = Bundle(for: SummaryBundle.self).bundleURL.deletingLastPathComponent()
             .appendingPathComponent("kontor")
         process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
         environment["KONTOR_DB"] = "/dev/null/kontor.db"
-        if requireEgress { environment["KONTOR_REQUIRE_EGRESS"] = "1" } else { environment.removeValue(forKey: "KONTOR_REQUIRE_EGRESS") }
         process.environment = environment
         let output = Pipe(), errors = Pipe()
         process.standardOutput = output
@@ -425,9 +404,9 @@ struct FintsEgressTests {
     }
     private struct FixtureTimeout: Error {}
 
-    @Test func unconfinedProbeWithoutTheEnvironmentVariableExitsOneAndRefuses() throws {
+    @Test func unconfinedProbeExitsOneAndRefuses() throws {
         guard case .unconfined = EgressConfinement.status() else { return }
-        let result = try command(["fints", "probe", "12345678", endpoint], requireEgress: false)
+        let result = try command(["fints", "probe", "12345678", endpoint])
         equal(result.status, 1)
         equal(result.output, "")
         equal(result.errors.hasPrefix("kontor: refusing to connect:"), true)
@@ -436,16 +415,16 @@ struct FintsEgressTests {
     }
 
     @Test func argumentErrorsStillComeBeforeTheEgressRefusal() throws {
-        let result = try command(["fints", "probe", "1234", endpoint], requireEgress: false)
+        let result = try command(["fints", "probe", "1234", endpoint])
         equal(result.status, 1)
         equal(result.errors.contains("refusing to connect"), false)
     }
 
-    @Test func usageStatesThatFintsCommandsAlwaysRequireTheAllowlist() throws {
+    @Test func usageStatesThatSyncAndFintsAlwaysRequireTheAllowlist() throws {
         for arguments in [["fints"], [String]()] {
-            let result = try command(arguments, requireEgress: false)
+            let result = try command(arguments)
             equal(result.status, 2)
-            equal(result.output.contains("fints commands always require the egress allowlist"), true)
+            equal(result.output.contains("sync and fints commands always require the egress allowlist"), true)
             equal(result.output.contains("fints probe BLZ URL"), true)
         }
     }

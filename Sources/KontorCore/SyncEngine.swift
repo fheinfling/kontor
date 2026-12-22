@@ -82,8 +82,17 @@ public struct SyncEngine: Sendable {
             }
             return await fail(id: id, runID: runID, accounts: accountCount, rows: rowCount, message: error.description)
         } catch {
-            return await fail(id: id, runID: runID, accounts: accountCount, rows: rowCount, message: "\(error)")
+            return await fail(id: id, runID: runID, accounts: accountCount, rows: rowCount, message: Self.safeDescription(error))
         }
+    }
+
+    /// Run errors are stored and logged in plaintext. The text of an arbitrary error can hold account data or a
+    /// token (a `URLError` prints its URL, a `DecodingError` its keys), so only its type and code are kept.
+    /// SQLite's messages name tables and constraints, never bound values.
+    static func safeDescription(_ error: any Error) -> String {
+        if let error = error as? DatabaseError { return error.description }
+        let bridged = error as NSError
+        return "unexpected error (\(bridged.domain) \(bridged.code))"
     }
 
     private func since(_ connectionID: String, _ stream: SyncStream) async throws -> Date? {

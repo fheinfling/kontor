@@ -14,16 +14,14 @@ public enum KontorCommandLine {
           fints probe BLZ URL     anonymous FinTS dialog: fetch the bank's public parameters and print a summary
           runs                    recent sync runs
           schedule [--off]        register (or remove) the launch agent, every 4 hours
-            [--require-egress]    and set KONTOR_REQUIRE_EGRESS=1 in its environment (kept on re-schedule)
-          egress                  is this process confined by the egress allowlist?
+          egress                  is this process confined by the egress allowlist? (tests the filter on loopback)
           db-path                 print the database path
 
         environment:
           KONTOR_DB=<path>          overrides the database path
-          KONTOR_REQUIRE_EGRESS=1   refuse to sync unless the egress allowlist applies to this process
 
         The FinTS product ID is sent to the URL given; a mistyped host receives it.
-        fints commands always require the egress allowlist, with the bank host in it.
+        sync and fints commands always require the egress allowlist, with the provider's host in it.
         """
 
     /// Runs one invocation and returns its exit status. `arguments` excludes the program name. `sync` calls
@@ -34,13 +32,13 @@ public enum KontorCommandLine {
         let secrets = KeychainSecretStore()
         return await run(arguments: arguments, connectors: { connectors(secrets) },
                          openLedger: { try Ledger(path: databasePath, cipher: AppleFieldCipher(secrets: secrets)) },
-                         secrets: secrets, environment: ProcessInfo.processInfo.environment)
+                         secrets: secrets, egress: EgressConfinement.status)
     }
 
-    /// `secrets` and `environment` are passed in (never read globally below this point), so in-process tests can
-    /// never reach the real Keychain or depend on the runner's environment.
+    /// `secrets` and `egress` are passed in (never read globally below this point), so in-process tests can
+    /// never reach the real Keychain or depend on how the runner is confined.
     static func run(arguments: [String], connectors: () -> [any Connector], openLedger: () throws -> Ledger,
-                    secrets: any SecretStore, environment: [String: String]) async -> Int32 {
+                    secrets: any SecretStore, egress: () -> EgressConfinement.Status) async -> Int32 {
         guard let command = arguments.first else {
             print(usage)
             return 2
@@ -48,27 +46,27 @@ public enum KontorCommandLine {
         do {
             return try await execute(
                 command, Array(arguments.dropFirst()), connectors: connectors, openLedger: openLedger,
-                secrets: secrets, environment: environment
+                secrets: secrets, egress: egress
             )
         } catch {
-            fputs("kontor: \(error)\n", stderr)
+            fputs("kontor: \(printable("\(error)"))\n", stderr)
             return 1
         }
     }
 
     static func execute(_ command: String, _ arguments: [String], connectors: () -> [any Connector],
                         openLedger: () throws -> Ledger, secrets: any SecretStore,
-                        environment: [String: String]) async throws -> Int32 {
+                        egress: () -> EgressConfinement.Status) async throws -> Int32 {
         switch command {
         case "fints":
             guard arguments.first == "probe" else { print(usage); return 2 }
-            try await fintsProbe(Array(arguments.dropFirst()), secrets: secrets, environment: environment)
+            try await fintsProbe(Array(arguments.dropFirst()), secrets: secrets, egress: egress)
         case "db-path":
             print(databasePath)
         case "egress":
-            switch EgressConfinement.status() {
+            switch egress() {
             case .confined(let group):
-                print("confined: effective group '\(group)', the pf allowlist applies")
+                print("confined: effective group '\(group)', and pf blocked a forbidden test connection")
             case .unconfined(let reason):
                 print("unconfined: \(reason)")
                 return 1
@@ -124,12 +122,12 @@ public enum KontorCommandLine {
                 print("no connectors configured.")
                 return 0
             }
-            try checkEgress(environment: environment)
+            try checkEgress(egress())
             let ledger = try openLedger()
             let engine = SyncEngine(ledger: ledger, notifier: OSAScriptNotifier())
             for result in await engine.sync(selected) {
                 let status = result.ok ? "ok" : "FAILED"
-                print("\(result.connectionID): \(status), \(result.accounts) accounts, \(result.rows) rows\(result.message.map { ", \($0)" } ?? "")")
+                print(printable("\(result.connectionID): \(status), \(result.accounts) accounts, \(result.rows) rows\(result.message.map { ", \($0)" } ?? "")"))
             }
         case "runs":
             let ledger = try openLedger()
@@ -143,10 +141,7 @@ public enum KontorCommandLine {
             )
         case "schedule":
             try expectFlags(arguments, allowed: scheduleFlags)
-            let environment = arguments.contains("--require-egress") ? ["KONTOR_REQUIRE_EGRESS": "1"] : [:]
-            let scheduler = LaunchAgentScheduler(
-                executable: try LaunchAgentScheduler.resolveCurrentExecutable(), environment: environment
-            )
+            let scheduler = LaunchAgentScheduler(executable: try LaunchAgentScheduler.resolveCurrentExecutable())
             if arguments.contains("--off") {
                 try scheduler.unregister()
                 print("launch agent removed")
@@ -163,15 +158,9 @@ public enum KontorCommandLine {
         return 0
     }
 
-    /// Warns when the egress allowlist does not cover this process; refuses when `required`
-    /// (every fints command) or with KONTOR_REQUIRE_EGRESS=1.
-    static func checkEgress(required: Bool = false, status: EgressConfinement.Status = EgressConfinement.status(),
-                            environment: [String: String]) throws {
-        guard case .unconfined(let reason) = status else { return }
-        if required || environment["KONTOR_REQUIRE_EGRESS"] == "1" {
-            throw CLIError.usage("refusing to connect: \(reason)")
-        }
-        fputs("kontor: warning: \(reason)\n", stderr)
+    /// Refuses unless the egress allowlist covers this process. There is no override.
+    static func checkEgress(_ status: EgressConfinement.Status) throws {
+        if case .unconfined(let reason) = status { throw CLIError.usage("refusing to connect: \(reason)") }
     }
 
     static var databasePath: String {
@@ -189,7 +178,7 @@ public enum KontorCommandLine {
         return value
     }
 
-    static let scheduleFlags: Set = ["--off", "--require-egress"]
+    static let scheduleFlags: Set = ["--off"]
 
     /// Rejects anything but the given flags, so a mistyped option can't silently run the default behavior.
     static func expectFlags(_ arguments: [String], allowed: Set<String>) throws {
@@ -198,8 +187,21 @@ public enum KontorCommandLine {
         }
     }
 
+    /// Provider text may carry terminal escape sequences, line breaks or bidirectional overrides that would forge
+    /// what the terminal shows. Every such character is replaced, so the rest stays readable.
+    static func printable(_ text: String) -> String {
+        var result = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator: result.append("\u{FFFD}")
+            default: result.append(scalar)
+            }
+        }
+        return String(result)
+    }
+
     static func printTable(_ headers: [String], _ rows: [[String]]) {
-        let all = [headers] + rows
+        let all = [headers] + rows.map { $0.map(printable) }
         let widths = headers.indices.map { column in all.map { $0[column].count }.max() ?? 0 }
         for row in all {
             print(row.enumerated().map { $0.element.padding(toLength: widths[$0.offset], withPad: " ", startingAt: 0) }

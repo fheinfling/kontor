@@ -29,17 +29,10 @@ import Testing
     let plain = LaunchAgentScheduler(label: "test.kontor.never", executable: executable)
     #expect(plain.definition(intervalSeconds: 60, logDirectory: logs, previous: nil)["EnvironmentVariables"] == nil)
 
-    let strict = LaunchAgentScheduler(
-        label: "test.kontor.never", executable: executable, environment: ["KONTOR_REQUIRE_EGRESS": "1"]
-    )
-    let first = strict.definition(intervalSeconds: 60, logDirectory: logs, previous: nil)
-    #expect(first["EnvironmentVariables"] as? [String: String] == ["KONTOR_REQUIRE_EGRESS": "1"])
-
-    // A later plain `kontor schedule` must not drop the variable, nor one the user added by hand.
-    var edited = first
-    edited["EnvironmentVariables"] = ["KONTOR_REQUIRE_EGRESS": "1", "KONTOR_DB": "/tmp/x.db"]
+    // A later plain `kontor schedule` must not drop a variable the user added by hand.
+    let edited: [String: Any] = ["EnvironmentVariables": ["KONTOR_DB": "/tmp/x.db"]]
     let again = plain.definition(intervalSeconds: 60, logDirectory: logs, previous: edited)
-    #expect(again["EnvironmentVariables"] as? [String: String] == ["KONTOR_REQUIRE_EGRESS": "1", "KONTOR_DB": "/tmp/x.db"])
+    #expect(again["EnvironmentVariables"] as? [String: String] == ["KONTOR_DB": "/tmp/x.db"])
 }
 
 @Test func egressStatusNamesTheEffectiveGroup() {
@@ -49,4 +42,25 @@ import Testing
     case .unconfined(let reason):
         #expect(reason.contains(EgressConfinement.groupName))
     }
+}
+
+@Test func theKontorGroupAloneIsNotConfinement() {
+    guard case .unconfined(let reason) = EgressConfinement.status(group: "kontor", forbiddenConnectionIsBlocked: { false })
+    else { Issue.record("an unfiltered process counted as confined"); return }
+    #expect(reason.contains("not blocked"))
+    #expect(EgressConfinement.status(group: "kontor", forbiddenConnectionIsBlocked: { true }) == .confined(group: "kontor"))
+}
+
+@Test func anotherGroupIsUnconfinedWithoutTestingTheFilter() {
+    let status = EgressConfinement.status(group: "staff", forbiddenConnectionIsBlocked: {
+        Issue.record("the filter test ran for a process pf does not match")
+        return true
+    })
+    guard case .unconfined(let reason) = status else { Issue.record("staff counted as confined"); return }
+    #expect(reason.contains("'staff'"))
+}
+
+/// The test runner is not in the kontor group, so pf lets its connection through and the live test must say so.
+@Test func liveFilterTestReportsAnUnfilteredProcess() {
+    #expect(!EgressConfinement.forbiddenConnectionIsBlocked())
 }
