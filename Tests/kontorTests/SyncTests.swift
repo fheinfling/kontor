@@ -10,7 +10,6 @@ func syncWithoutConnectorsSucceedsWithoutOpeningDatabase(connections: [String]) 
     process.executableURL = bundle.bundleURL.deletingLastPathComponent().appendingPathComponent("kontor")
     process.arguments = ["sync"] + connections
     var environment = ProcessInfo.processInfo.environment
-    environment["KONTOR_REQUIRE_EGRESS"] = "1"
     environment["KONTOR_DB"] = "/dev/null/kontor.db"
     process.environment = environment
     let output = Pipe()

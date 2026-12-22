@@ -1,4 +1,5 @@
 import Foundation
+import KontorApple
 import KontorCore
 import Testing
 
@@ -47,7 +48,7 @@ private struct FakeConnector: Connector {
     let status = await KontorCommandLine.run(
         arguments: ["sync"], connectors: { [FakeConnector()] },
         openLedger: { try Ledger(path: path, cipher: TestFieldCipher()) },
-        secrets: RecordingSecretStore(), environment: [:]
+        secrets: RecordingSecretStore(), egress: { .confined(group: "kontor") }
     )
 
     #expect(status == 0)
@@ -67,7 +68,7 @@ private struct FakeConnector: Connector {
     let status = await KontorCommandLine.run(
         arguments: ["sync"], connectors: { [FakeConnector(), FakeConnector()] },
         openLedger: { try Ledger(path: path, cipher: TestFieldCipher()) },
-        secrets: RecordingSecretStore(), environment: [:]
+        secrets: RecordingSecretStore(), egress: { .confined(group: "kontor") }
     )
 
     #expect(status == 1)

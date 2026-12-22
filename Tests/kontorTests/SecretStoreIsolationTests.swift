@@ -29,8 +29,8 @@ final class RecordingSecretStore: SecretStore, @unchecked Sendable {
     @Test func unconfinedProbeRefusesBeforeTheSecretStoreIsRead() async {
         let store = RecordingSecretStore(["fints.product-id": Data("SNTLPRODUCT".utf8)])
         do {
-            try await KontorCommandLine.fintsProbe(["12345678", endpoint], secrets: store, environment: [:],
-                                                   status: .unconfined(reason: "test"))
+            try await KontorCommandLine.fintsProbe(["12345678", endpoint], secrets: store,
+                                                   egress: { .unconfined(reason: "test") })
             Issue.record("Expected refusal")
         } catch let error as CLIError {
             guard case .usage(let text) = error else { Issue.record("Expected usage error"); return }
@@ -42,8 +42,8 @@ final class RecordingSecretStore: SecretStore, @unchecked Sendable {
     @Test func confinedProbeReadsTheInjectedStoreNotTheKeychain() async {
         let store = RecordingSecretStore()
         do {
-            try await KontorCommandLine.fintsProbe(["12345678", endpoint], secrets: store, environment: [:],
-                                                   status: .confined(group: "kontor"))
+            try await KontorCommandLine.fintsProbe(["12345678", endpoint], secrets: store,
+                                                   egress: { .confined(group: "kontor") })
             Issue.record("Expected the missing product ID error")
         } catch let error as CLIError {
             guard case .failed(let text) = error else { Issue.record("Expected failed error"); return }
@@ -52,8 +52,7 @@ final class RecordingSecretStore: SecretStore, @unchecked Sendable {
         #expect(store.reads == ["fints.product-id"])
     }
 
-    @Test func syncHonoursTheInjectedRequireEgressVariable() async {
-        guard case .unconfined = EgressConfinement.status() else { return }
+    @Test func unconfinedSyncRefusesBeforeTheLedgerIsOpened() async {
         struct NoLedger: Error {}
         struct Fake: Connector {
             let connectionID = "fake"; let kind = ConnectionKind(rawValue: "fake")
@@ -64,7 +63,7 @@ final class RecordingSecretStore: SecretStore, @unchecked Sendable {
         do {
             _ = try await KontorCommandLine.execute("sync", [], connectors: { [Fake()] }, openLedger: { throw NoLedger() },
                                                     secrets: RecordingSecretStore(),
-                                                    environment: ["KONTOR_REQUIRE_EGRESS": "1"])
+                                                    egress: { .unconfined(reason: "test") })
             Issue.record("Expected refusal")
         } catch let error as CLIError {
             guard case .usage(let text) = error else { Issue.record("Expected usage error"); return }

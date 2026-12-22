@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Root launch daemon: macOS loads /etc/pf.conf at boot but does not enable pf. This enables it (an error when it
+     already is, hence the ";") and resolves kontor.hosts into the table, at boot and every 5 minutes. While the
+     hosts cannot be resolved the table keeps its last addresses, or none after a boot, and all else stays blocked. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.franzheinfling.kontor.pf</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>-c</string>
+        <string>/sbin/pfctl -q -e; exec /sbin/pfctl -q -a kontor -t kontor_allow -T replace -f /etc/pf.anchors/kontor.hosts</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StartInterval</key>
+    <integer>300</integer>
+</dict>
+</plist>

@@ -89,13 +89,10 @@ struct BPDSummarySmokeTests {
         }
     }
 
-    @Test func fintsEgressIsRequiredWhateverTheEnvironment() throws {
+    @Test func egressIsAlwaysRequired() throws {
         let unconfined = EgressConfinement.Status.unconfined(reason: "test")
-        #expect(throws: CLIError.self) { try KontorCommandLine.checkEgress(required: true, status: unconfined, environment: [:]) }
-        #expect(throws: CLIError.self) {
-            try KontorCommandLine.checkEgress(status: unconfined, environment: ["KONTOR_REQUIRE_EGRESS": "1"])
-        }
-        try KontorCommandLine.checkEgress(required: true, status: .confined(group: "kontor"), environment: [:])
+        #expect(throws: CLIError.self) { try KontorCommandLine.checkEgress(unconfined) }
+        try KontorCommandLine.checkEgress(.confined(group: "kontor"))
     }
 
     @Test func zeroMessageSizeMeansNotLimited() async throws {

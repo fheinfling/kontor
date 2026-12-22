@@ -147,3 +147,30 @@ private let accountB = AccountRecord(externalID: "b", provider: "fake", kind: .c
     #expect(notifier.messages.count == 1)
     #expect(try await ledger.recentSyncRuns().first?.error?.contains("approve in the app") == true)
 }
+
+private struct ThrowingConnector: Connector {
+    let connectionID = "fake"
+    let kind = ConnectionKind.test
+    let error: any Error & Sendable
+    func accounts() async throws -> [AccountRecord] { throw error }
+    func balances() async throws -> [BalanceRecord] { [] }
+    func transactions(since: Date?) async throws -> [TransactionRecord] { [] }
+}
+
+@Test func unexpectedErrorsAreStoredWithoutTheirContents() async throws {
+    struct Custom: Error { let text = "SNTL-secret" }
+    let url = try #require(URL(string: "https://bank.example/SNTL-secret?token=SNTL-secret"))
+    let decoding = DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "SNTL-secret"))
+    let errors: [any Error & Sendable] = [
+        URLError(.timedOut, userInfo: [NSURLErrorFailingURLErrorKey: url]), decoding, Custom(),
+    ]
+    for error in errors {
+        #expect("\(error)".contains("SNTL-secret"))  // the fixture really would leak
+        let ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
+        let result = await SyncEngine(ledger: ledger).sync(ThrowingConnector(error: error))
+        let stored = try #require(try await ledger.recentSyncRuns().first?.error)
+        #expect(stored.hasPrefix("unexpected error ("))
+        #expect(!stored.contains("SNTL"))
+        #expect(result.message == stored)
+    }
+}

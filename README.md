@@ -45,7 +45,7 @@ No connectors are built yet, so `sync` exits 0 without contacting anything.
 CSV parser fuzzing runs with libFuzzer on Linux; see [Fuzz/README.md](Fuzz/README.md)
 for the local Docker command and crash replay instructions.
 
-The anonymous probe is `KONTOR_REQUIRE_EGRESS=1 /usr/local/bin/kontor fints probe 12345678 https://fints.testbank.example/` (synthetic example).
+The anonymous probe is `/usr/local/bin/kontor fints probe 12345678 https://fints.testbank.example/` (synthetic example).
 **It sends the Keychain product ID to the URL given; a mistyped host receives it.**
 Use the installed, confined binary and the local bank-host allowlist. Complete the
 [first-contact checks](docs/fints-probe.md), including the confinement curl probe,
@@ -60,9 +60,9 @@ sudo install -m 2755 -o root -g kontor .build/release/kontor /usr/local/bin/kont
 /usr/local/bin/kontor egress
 /usr/local/bin/kontor schedule
 ```
-`kontor egress` prints `confined: effective group 'kontor'` when the pf allowlist applies. `kontor schedule` registers a launch agent that runs this binary every 4 hours and at login.
+`kontor egress` prints `confined: effective group 'kontor', ...` when the pf allowlist applies, which it tests with a forbidden loopback connection. `kontor schedule` registers a launch agent that runs this binary every 4 hours and at login.
 
-`kontor fints probe` always refuses to connect unconfined; `KONTOR_REQUIRE_EGRESS=1` makes `kontor sync` refuse too. Once the allowlist is installed, run `/usr/local/bin/kontor schedule --require-egress` to put it in the launch agent's environment. Re-scheduling later keeps it, along with any other `EnvironmentVariables` already in the plist.
+`kontor sync` and `kontor fints` always refuse to connect unconfined. Re-scheduling keeps any `EnvironmentVariables` already in the launch agent's plist.
 
 Data lives in `~/Library/Application Support/kontor/kontor.db` (mode 0600). Account names,
 providers and masked IBANs; balances; holding names, ISINs, quantities, prices and values;

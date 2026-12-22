@@ -8,13 +8,10 @@ import KontorCore
 public struct LaunchAgentScheduler: Scheduler {
     public let label: String
     public let executable: URL
-    /// Variables for the agent's environment, for example `KONTOR_REQUIRE_EGRESS=1`.
-    public let environment: [String: String]
 
-    public init(label: String = "com.franzheinfling.kontor.sync", executable: URL, environment: [String: String] = [:]) {
+    public init(label: String = "com.franzheinfling.kontor.sync", executable: URL) {
         self.label = label
         self.executable = executable
-        self.environment = environment
     }
 
     /// The running binary's real, absolute path. `argv[0]` is not that: when the tool is started
@@ -59,8 +56,8 @@ public struct LaunchAgentScheduler: Scheduler {
     }
 
     /// The launch agent's plist. Re-registering rewrites the whole file, so the `EnvironmentVariables` of the
-    /// previous definition are carried over: a variable set by hand, or by an earlier `--require-egress`,
-    /// survives a later `kontor schedule`. `environment` wins where both name the same variable.
+    /// previous definition are carried over: a variable set by hand, such as `KONTOR_DB`, survives a later
+    /// `kontor schedule`.
     func definition(intervalSeconds: Int, logDirectory: URL, previous: [String: Any]?) -> [String: Any] {
         var plist: [String: Any] = [
             "Label": label,
@@ -71,8 +68,7 @@ public struct LaunchAgentScheduler: Scheduler {
             "StandardErrorPath": logDirectory.appendingPathComponent("sync.err").path,
             "ProcessType": "Background",
         ]
-        let kept = previous?["EnvironmentVariables"] as? [String: String] ?? [:]
-        let variables = kept.merging(environment) { _, new in new }
+        let variables = previous?["EnvironmentVariables"] as? [String: String] ?? [:]
         if !variables.isEmpty {
             plist["EnvironmentVariables"] = variables
         }

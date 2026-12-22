@@ -17,14 +17,14 @@ extension KontorCommandLine {
         guard let url = parts.url else { throw .usage("invalid FinTS URL") }
         return url
     }
-    static func fintsProbe(_ arguments: [String], secrets: any SecretStore, environment: [String: String],
-                           status: EgressConfinement.Status = EgressConfinement.status()) async throws {
+    static func fintsProbe(_ arguments: [String], secrets: any SecretStore,
+                           egress: () -> EgressConfinement.Status) async throws {
         guard arguments.count == 2 else { throw CLIError.usage("expected fints probe BLZ URL") }
         let bankCode = arguments[0]
         do { try AnonymousDialog.validateBankCode(bankCode) }
         catch { throw CLIError.usage(error.description) }
         let url = try bankURL(arguments[1])
-        try checkEgress(required: true, status: status, environment: environment)
+        try checkEgress(egress())
         guard let productID = try secrets.getString(fintsProductIDKey) else {
             throw CLIError.failed(
                 "no FinTS product ID in the Keychain (service com.franzheinfling.kontor, account fints.product-id); "
@@ -63,7 +63,7 @@ extension KontorCommandLine {
 
     private static func line(_ label: String, _ values: [String]) -> [String] {
         values.enumerated().map { index, value in
-            (index == 0 ? label + ":" : "").padding(toLength: 15, withPad: " ", startingAt: 0) + value
+            (index == 0 ? label + ":" : "").padding(toLength: 15, withPad: " ", startingAt: 0) + printable(value)
         }
     }
     private static func list(_ values: [Int]) -> String { values.map(String.init).joined(separator: ", ") }

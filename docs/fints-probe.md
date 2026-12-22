@@ -13,8 +13,8 @@ endpoint, use the installed setgid binary, and require egress confinement.
 
 1. Complete [egress setup steps 1–4](../scripts/egress/README.md). Step 4's
    connect-tester check (confined: an unlisted host blocked, the listed host
-   reachable) must pass before sending a registration ID. The group check alone
-   does not establish that the packet filter works.
+   reachable) must pass before sending a registration ID. kontor's own check shows
+   only that the block rule is active, not that the listed host is right.
 2. Put the bank endpoint's host in `/etc/pf.anchors/kontor.hosts`, then refresh:
    `sudo pfctl -a kontor -t kontor_allow -T replace -f /etc/pf.anchors/kontor.hosts`.
 3. Add the registration ID using an interactive prompt, without putting it in
@@ -25,11 +25,11 @@ endpoint, use the installed setgid binary, and require egress confinement.
    security find-generic-password -s com.franzheinfling.kontor -a fints.product-id >/dev/null && echo present
    ```
 
-4. Run the installed binary with `KONTOR_REQUIRE_EGRESS=1`. Replace the synthetic
+4. Run the installed binary. Replace the synthetic
    arguments below privately with the verified endpoint and bank code:
 
    ```sh
-   KONTOR_REQUIRE_EGRESS=1 /usr/local/bin/kontor fints probe 12345678 https://fints.testbank.example/
+   /usr/local/bin/kontor fints probe 12345678 https://fints.testbank.example/
    echo "exit $?"
    ```
 
