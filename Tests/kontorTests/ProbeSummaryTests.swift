@@ -2,8 +2,8 @@
 import Foundation
 import Testing
 import FinTSKit
-import KontorApple
 import KontorCore
+@testable import KontorApple
 @testable import KontorCLI
 
 /// Full public bank-parameter summary of `fints probe` and the allowed-hosts rule.

@@ -3,6 +3,8 @@ import Foundation
 
 /// Formals C.3.1.3, pp.53–54. The registration value is only serialized into HKVVB.
 public struct FinTSProduct: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    /// What kontor reports as its version, to banks and in HTTP headers (an..5).
+    public static let kontorVersion = "0.1"
     let id: String, version: String
     public init(id: String, version: String) throws(FinTSDialogError) {
         guard (1...25).contains(id.unicodeScalars.count), (1...5).contains(version.unicodeScalars.count),

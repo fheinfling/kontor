@@ -2,7 +2,9 @@
 import Foundation
 import Testing
 import FinTSKit
+@testable import KontorApple
 @testable import KontorCLI
+@testable import KontorFinTS
 
 /// Protocol fixtures: Formals pp.23–24, 63–66, 87, 115, 128; PIN/TAN pp.45–46, 64–66.
 /// URL, host list, output and transport assertions are the probe's application policy.
@@ -157,9 +159,9 @@ struct ProbeCLITests {
 
     @Test func compiledProductVersionFitsTheProtocolLimit() async { await check {
         _ = try FinTSProduct(id: "TESTPRODUCTID" + String(repeating: "X", count: 12),
-                             version: KontorCommandLine.fintsProductVersion)
-        equal(KontorCommandLine.fintsProductVersion, "0.1")
-        equal(KontorCommandLine.fintsProductIDKey, "fints.product-id")
+                             version: FinTSProduct.kontorVersion)
+        equal(FinTSProduct.kontorVersion, "0.1")
+        equal(FinTSBanks.productIDKey, "fints.product-id")
     } }
 
     private struct ProcessResult {

@@ -3,10 +3,10 @@ import Foundation
 import FinTSKit
 
 /// PIN/TAN pp.16, 79. HTTP details are local policy: listed hosts only, direct TLS 1.2+, no redirects or retries.
-struct HTTPSTransport: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+public struct HTTPSTransport: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     let url: URL
     let session: URLSession
-    init(url: URL, allowedHosts: AllowedHosts) throws(HTTPSError) {
+    public init(url: URL, allowedHosts: AllowedHosts) throws(HTTPSError) {
         try self.init(url: url, allowedHosts: allowedHosts, configuration: .ephemeral)
     }
     init(url: URL, allowedHosts: AllowedHosts, configuration: URLSessionConfiguration) throws(HTTPSError) {
@@ -25,11 +25,13 @@ struct HTTPSTransport: Sendable, CustomStringConvertible, CustomDebugStringConve
         self.url = url
         session = URLSession(configuration: configuration, delegate: RefuseRedirects(), delegateQueue: nil)
     }
-    func post(_ body: Data) async throws(HTTPSError) -> Data {
+    /// Lets running requests finish, then releases the session.
+    public func close() { session.finishTasksAndInvalidate() }
+    public func post(_ body: Data) async throws(HTTPSError) -> Data {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"; request.httpBody = body
         request.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-        request.setValue("kontor/\(KontorCommandLine.fintsProductVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("kontor/\(FinTSProduct.kontorVersion)", forHTTPHeaderField: "User-Agent")
         request.setValue("en", forHTTPHeaderField: "Accept-Language")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         do {
@@ -48,17 +50,17 @@ struct HTTPSTransport: Sendable, CustomStringConvertible, CustomDebugStringConve
         catch let error as URLError { throw .network(error.code.rawValue) }
         catch { throw .network(URLError.unknown.rawValue) }
     }
-    var description: String { "HTTPSTransport(<redacted>)" }
-    var debugDescription: String { description }
-    var customMirror: Mirror { Mirror(self, children: [:]) }
+    public var description: String { "HTTPSTransport(<redacted>)" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [:]) }
 }
 private final class RefuseRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? { nil }
 }
-enum HTTPSError: Error, Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+public enum HTTPSError: Error, Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
     case invalidURL, hostNotAllowed, network(Int), status(Int), notHTTP, tooLarge
-    var description: String {
+    public var description: String {
         switch self {
         case .invalidURL: return "FinTS transport requires an https URL"
         case .hostNotAllowed:
@@ -80,6 +82,6 @@ enum HTTPSError: Error, Sendable, Equatable, CustomStringConvertible, CustomDebu
             return "network error (URLError \(code))" + hint
         }
     }
-    var debugDescription: String { description }
-    var customMirror: Mirror { Mirror(self, children: [:]) }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: [:]) }
 }

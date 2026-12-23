@@ -3,16 +3,16 @@ import Foundation
 /// The bank hosts kontor may contact: a local text file, one hostname per line, `#` for comments. It keeps a
 /// mistyped or wrong URL from receiving a product ID or a PIN. It is a check in kontor's own code, so it cannot
 /// contain a tampered kontor.
-struct AllowedHosts {
+public struct AllowedHosts: Sendable {
     let hosts: Set<String>
 
-    static var path: String {
+    public static var path: String {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/kontor/allowed-hosts").path
     }
 
     /// A missing or unreadable file allows nothing.
-    static func load(path: String = path) -> AllowedHosts {
+    public static func load(path: String = path) -> AllowedHosts {
         AllowedHosts(text: (try? String(contentsOfFile: path, encoding: .utf8)) ?? "")
     }
 

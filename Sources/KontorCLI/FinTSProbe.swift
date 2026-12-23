@@ -3,10 +3,9 @@ import Foundation
 import FinTSKit
 import KontorApple
 import KontorCore
+import KontorFinTS
 
 extension KontorCommandLine {
-    static let fintsProductIDKey = "fints.product-id"
-    static let fintsProductVersion = "0.1" // Formals C.3.1.3, p.53.
     static func bankURL(_ text: String) throws(CLIError) -> URL {
         guard let parts = URLComponents(string: text), parts.scheme?.lowercased() == "https"
         else { throw .usage("FinTS URL must use https") }
@@ -23,23 +22,14 @@ extension KontorCommandLine {
         catch { throw .usage(error.description) }
         return (arguments[0], try bankURL(arguments[1]))
     }
-    static func fintsProductID(_ secrets: any SecretStore) throws -> String {
-        guard let productID = try secrets.getString(fintsProductIDKey) else {
-            throw CLIError.failed(
-                "no FinTS product ID in the Keychain (service com.franzheinfling.kontor, account fints.product-id); "
-                    + "add it with: security add-generic-password -s com.franzheinfling.kontor -a fints.product-id -w"
-            )
-        }
-        return productID
-    }
     static func fintsProbe(_ arguments: [String], secrets: any SecretStore,
                            allowedHosts: () -> AllowedHosts) async throws {
         guard arguments.count == 2 else { throw CLIError.usage("expected fints probe BLZ URL") }
         let (bankCode, url) = try bankArguments(arguments)
         // Before the Keychain is read: a host that is not listed stops here.
         let transport = try HTTPSTransport(url: url, allowedHosts: allowedHosts())
-        defer { transport.session.finishTasksAndInvalidate() }
-        let productID = try fintsProductID(secrets)
+        defer { transport.close() }
+        let productID = try FinTSBanks(secrets: secrets).productID()
         print(try await probe(bankCode: bankCode, url: url, productID: productID, send: transport.post))
     }
     /// Scrub even bank-controlled display fields and injected transport errors before output.
@@ -50,7 +40,7 @@ extension KontorCommandLine {
         }
         do {
             let result = try await AnonymousDialog.run(
-                bankCode: bankCode, product: FinTSProduct(id: productID, version: fintsProductVersion), send: send
+                bankCode: bankCode, product: FinTSProduct(id: productID, version: FinTSProduct.kontorVersion), send: send
             )
             let bank = result.parameters
             let comparison = bank.bankCode == bankCode

@@ -29,7 +29,7 @@ var products: [Product] = [
 
 #if canImport(Darwin)
 targets += [
-    .target(name: "KontorApple", dependencies: ["KontorCore"]),
+    .target(name: "KontorApple", dependencies: ["KontorCore", "FinTSKit"]),
     .target(name: "KontorCLI", dependencies: ["KontorCore", "KontorApple", "FinTSKit", "KontorFinTS"]),
     .executableTarget(name: "kontor", dependencies: ["KontorCLI"]),
     .testTarget(name: "KontorAppleTests", dependencies: ["KontorApple"]),

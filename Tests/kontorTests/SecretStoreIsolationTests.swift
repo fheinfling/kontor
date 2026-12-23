@@ -1,8 +1,9 @@
 import Foundation
-import KontorApple
 import KontorCore
 import Testing
+@testable import KontorApple
 @testable import KontorCLI
+@testable import KontorFinTS
 
 /// Records every access. In-process CLI tests pass it instead of the Keychain, so no test (and no mutant) can read the
 /// real Keychain or send a real product ID.
@@ -44,9 +45,8 @@ final class RecordingSecretStore: SecretStore, @unchecked Sendable {
             try await KontorCommandLine.fintsProbe(["12345678", endpoint], secrets: store,
                                                    allowedHosts: { AllowedHosts(text: "fints.testbank.example") })
             Issue.record("Expected the missing product ID error")
-        } catch let error as CLIError {
-            guard case .failed(let text) = error else { Issue.record("Expected failed error"); return }
-            #expect(text.hasPrefix("no FinTS product ID in the Keychain"))
+        } catch let error as FinTSBanksError {
+            #expect(error == .noProductID && error.description.hasPrefix("no FinTS product ID in the Keychain"))
         } catch { Issue.record("Wrong error type; contents withheld") }
         #expect(store.reads == ["fints.product-id"])
     }
