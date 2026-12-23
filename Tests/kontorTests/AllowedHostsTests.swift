@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 
+@testable import KontorApple
 @testable import KontorCLI
 
 @Suite struct AllowedHostsTests {

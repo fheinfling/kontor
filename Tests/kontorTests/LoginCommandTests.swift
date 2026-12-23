@@ -2,7 +2,9 @@ import Foundation
 import KontorCore
 import Testing
 @testable import FinTSKit
+@testable import KontorApple
 @testable import KontorCLI
+@testable import KontorFinTS
 
 /// `fints login` with a scripted terminal, a scripted bank and an in-memory Keychain. Synthetic values only.
 @Suite struct LoginCommandTests {
@@ -80,11 +82,11 @@ import Testing
         let terminal = Terminal([Self.user, Self.pin]), store = store()
         try await login(terminal, store, Bank(reject: false))
         #expect(terminal.questions.map(\.hidden) == [false, true])
-        let saved = try #require(try KontorCommandLine.storedLogins(store)["12345678"])
+        let saved = try #require(try FinTSBanks(secrets: store).logins()["12345678"])
         #expect(saved.url == url)
         #expect(saved.access.systemID == Self.system)
         #expect(saved.access.userID == Self.user)
-        let item = String(decoding: try #require(try store.get(KontorCommandLine.fintsLoginsKey)), as: UTF8.self)
+        let item = String(decoding: try #require(try store.get(FinTSBanks.loginsKey)), as: UTF8.self)
         #expect(!item.contains(Self.pin))
         let output = (terminal.shown + terminal.questions.map(\.prompt)).joined()
         for secret in [Self.pin, Self.user, Self.product, Self.system, "SNTLREF1", "\u{1B}"] { #expect(!output.contains(secret)) }
@@ -95,9 +97,9 @@ import Testing
     @Test func anotherBanksSignInIsKept() async throws {
         let other = StoredLogin(url: url, access: FinTSAccess(bankCode: "87654321", userID: "u", customerID: "u",
                                                               securityFunction: 921, systemID: "s"))
-        let store = store([KontorCommandLine.fintsLoginsKey: try JSONEncoder().encode(["87654321": other])])
+        let store = store([FinTSBanks.loginsKey: try JSONEncoder().encode(["87654321": other])])
         try await login(Terminal([Self.user, Self.pin]), store, Bank(reject: false))
-        let logins = try KontorCommandLine.storedLogins(store)
+        let logins = try FinTSBanks(secrets: store).logins()
         #expect(logins["87654321"] == other)
         #expect(logins.count == 2)
     }
@@ -109,8 +111,8 @@ import Testing
         let store = store(), bank = Bank(reject: false), terminal = Terminal([Self.user, Self.pin])
         try await KontorCommandLine.login(bankCode: "12345678", url: url, method: nil, secrets: store,
                                           console: terminal.console, send: { try await bank.receive($0) },
-                                          sleep: { _ in try store.set(KontorCommandLine.fintsLoginsKey, item) })
-        #expect(try KontorCommandLine.storedLogins(store).keys.sorted() == ["12345678", "87654321"])
+                                          sleep: { _ in try store.set(FinTSBanks.loginsKey, item) })
+        #expect(try FinTSBanks(secrets: store).logins().keys.sorted() == ["12345678", "87654321"])
     }
 
     @Test func aRejectedPINIsSentOnceAndStoresNothing() async throws {
@@ -119,7 +121,7 @@ import Testing
             try await login(Terminal([Self.user, Self.pin]), store, bank)
         }
         #expect(await bank.personal == 1)
-        #expect(try store.get(KontorCommandLine.fintsLoginsKey) == nil)
+        #expect(try store.get(FinTSBanks.loginsKey) == nil)
     }
 
     @Test(arguments: [[nil], ["SNTLUSER1", nil], ["SNTLUSER1", ""], [""]] as [[String?]])
@@ -127,19 +129,19 @@ import Testing
         let store = store(), bank = Bank(reject: false)
         await #expect(throws: FinTSDialogError.scaCancelled) { try await login(Terminal(answers), store, bank) }
         #expect(await bank.personal == 0)
-        #expect(try store.get(KontorCommandLine.fintsLoginsKey) == nil)
+        #expect(try store.get(FinTSBanks.loginsKey) == nil)
     }
 
     @Test func anUnreadableItemStopsBeforeContactAndIsKept() async throws {
         let broken = Data("SNTL-broken".utf8)
-        let store = store([KontorCommandLine.fintsLoginsKey: broken]), terminal = Terminal([Self.user, Self.pin])
-        await #expect(throws: CLIError.self) {
+        let store = store([FinTSBanks.loginsKey: broken]), terminal = Terminal([Self.user, Self.pin])
+        await #expect(throws: FinTSBanksError.unreadableLogins) {
             try await KontorCommandLine.login(bankCode: "12345678", url: url, method: nil, secrets: store,
                                               console: terminal.console,
                                               send: { _ in Issue.record("contacted the bank"); return Data() }, sleep: { _ in })
         }
         #expect(terminal.questions.isEmpty)
-        #expect(try store.get(KontorCommandLine.fintsLoginsKey) == broken)
+        #expect(try store.get(FinTSBanks.loginsKey) == broken)
     }
 
     @Test func anUnlistedHostIsRefusedBeforeKeychainAndQuestions() async throws {

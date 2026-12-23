@@ -2,6 +2,7 @@ import Foundation
 import KontorCore
 import Testing
 
+@testable import KontorApple
 @testable import KontorCLI
 
 /// The same fixture cipher as KontorCoreTests. Deliberately insecure; never use outside tests.

@@ -6,19 +6,18 @@ public extension ConnectionKind {
     static let fints = ConnectionKind(rawValue: "fints")
 }
 
-/// Reads accounts, booked balances and booked transactions through one open dialog. The caller signs in first, as
-/// that needs the user, and ends the dialog afterwards. No securities: depots are listed without holdings.
-public struct FinTSConnector: Connector {
-    public let connectionID: String
-    public let kind = ConnectionKind.fints
+/// Reads accounts, booked balances and booked transactions through one open dialog. `FinTSBanks` opens and ends it. No securities: depots are listed without holdings.
+struct FinTSConnector: Connector {
+    let connectionID: String
+    let kind = ConnectionKind.fints
     private let dialog: PersonalDialog
     private let now: Date
 
-    public init(connectionID: String, dialog: PersonalDialog, now: Date) {
+    init(connectionID: String, dialog: PersonalDialog, now: Date) {
         self.connectionID = connectionID; self.dialog = dialog; self.now = now
     }
 
-    public func accounts() async throws -> [AccountRecord] {
+    func accounts() async throws -> [AccountRecord] {
         let accounts = try await reading { try await dialog.accounts() }
         guard !accounts.isEmpty else { throw ConnectorError.unavailable("the bank listed no accounts") }
         return accounts.map { account in
@@ -33,7 +32,7 @@ public struct FinTSConnector: Connector {
         }
     }
 
-    public func balances() async throws -> [BalanceRecord] {
+    func balances() async throws -> [BalanceRecord] {
         try await reading {
             var records: [BalanceRecord] = []
             for account in try await dialog.accounts() where account.allows(.balance) {
@@ -45,7 +44,7 @@ public struct FinTSConnector: Connector {
         }
     }
 
-    public func transactions(since: Date?) async throws -> [TransactionRecord] {
+    func transactions(since: Date?) async throws -> [TransactionRecord] {
         let start = try since.flatMap(startDate)
         return try await reading {
             var records: [TransactionRecord] = []

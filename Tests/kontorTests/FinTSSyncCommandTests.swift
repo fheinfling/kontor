@@ -2,7 +2,9 @@ import Foundation
 import KontorCore
 import Testing
 @testable import FinTSKit
+@testable import KontorApple
 @testable import KontorCLI
+@testable import KontorFinTS
 
 /// `fints sync` from the PIN question to the stored rows, with a scripted bank. Synthetic values only.
 @Suite struct FinTSSyncCommandTests {
@@ -141,7 +143,7 @@ import Testing
 
     @Test func theStoredHostIsCheckedAndTheBankChosenBeforeAnyQuestion() async throws {
         func run(_ arguments: [String], _ logins: [String: StoredLogin], hosts: String = "fints.testbank.example") async throws {
-            let store = RecordingSecretStore([KontorCommandLine.fintsLoginsKey: try JSONEncoder().encode(logins)])
+            let store = RecordingSecretStore([FinTSBanks.loginsKey: try JSONEncoder().encode(logins)])
             _ = try await KontorCommandLine.fintsSync(
                 arguments, secrets: store, allowedHosts: { AllowedHosts(text: hosts) },
                 openLedger: { throw CLIError.failed("ledger") },

@@ -24,8 +24,8 @@ Licensed for noncommercial use only: see [LICENSE.md](LICENSE.md).
 |---|---|---|
 | `KontorCore` | Foundation | models, ledger over the system SQLite, `Connector` and adapter protocols, sync engine, CSV |
 | `FinTSKit` | Foundation | FinTS message parsing, anonymous dialog and public bank parameters; no networking |
-| `KontorFinTS` | Foundation | the FinTS connector: accounts, balances and transactions from an open dialog as ledger records |
-| `KontorApple` | Security, CryptoKit, … | Keychain, field cipher, notifier, launch agent |
+| `KontorFinTS` | Foundation | signing in at a bank and syncing its accounts into the ledger, without any user interface |
+| `KontorApple` | Security, CryptoKit, … | Keychain, field cipher, notifier, launch agent, the HTTPS connection and its allowed hosts |
 | `KontorCLI` | all of the above | the command-line tool as a library: `KontorCommandLine.run(arguments:connectors:)` |
 | `kontor` | `KontorCLI` | the executable; registers no connectors |
 
