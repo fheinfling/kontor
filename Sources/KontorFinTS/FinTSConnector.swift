@@ -14,7 +14,7 @@ public struct FinTSConnector: Connector {
     private let dialog: PersonalDialog
     private let now: Date
 
-    public init(connectionID: String, dialog: PersonalDialog, now: Date = Date()) {
+    public init(connectionID: String, dialog: PersonalDialog, now: Date) {
         self.connectionID = connectionID; self.dialog = dialog; self.now = now
     }
 

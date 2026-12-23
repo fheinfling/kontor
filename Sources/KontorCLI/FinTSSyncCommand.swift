@@ -17,11 +17,11 @@ extension KontorCommandLine {
         }
         let transport = try HTTPSTransport(url: login.url, allowedHosts: allowedHosts())
         defer { transport.session.finishTasksAndInvalidate() }
-        return try await sync(login, secrets: secrets, ledger: try openLedger(), console: console,
+        return try await sync(login, secrets: secrets, ledger: try openLedger(), console: console, now: Date(),
                               send: transport.post, sleep: { try await Task.sleep(for: $0) })
     }
 
-    static func sync(_ login: StoredLogin, secrets: any SecretStore, ledger: Ledger, console: Console,
+    static func sync(_ login: StoredLogin, secrets: any SecretStore, ledger: Ledger, console: Console, now: Date,
                      send: @escaping AnonymousDialog.Send,
                      sleep: @escaping @Sendable (Duration) async throws -> Void) async throws -> Int32 {
         let product = try FinTSProduct(id: try fintsProductID(secrets), version: fintsProductVersion)
@@ -39,7 +39,7 @@ extension KontorCommandLine {
                 send: send, sleep: sleep)
         )
         let id = await ledger.opaqueConnectionID(kind: .fints, name: login.access.bankCode)
-        let result = await SyncEngine(ledger: ledger).sync(FinTSConnector(connectionID: id, dialog: dialog))
+        let result = await SyncEngine(ledger: ledger).sync(FinTSConnector(connectionID: id, dialog: dialog, now: now))
         await dialog.end()
         guard result.ok else {
             throw CLIError.failed("the sync stopped: \(result.message ?? "unknown error"). Nothing was retried.")

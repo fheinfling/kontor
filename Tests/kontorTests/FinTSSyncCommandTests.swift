@@ -7,6 +7,8 @@ import Testing
 /// `fints sync` from the PIN question to the stored rows, with a scripted bank. Synthetic values only.
 @Suite struct FinTSSyncCommandTests {
     private static let pin = "SNTLPIN1", user = "SNTLUSER1", bankCode = "12345678"
+    /// 2026-12-23, the day after the scripted booking.
+    private static let now = Date(timeIntervalSince1970: 1_797_984_000)
     private static let url = URL(string: "https://fints.testbank.example/fints")!
     private static let login = StoredLogin(url: url, access: FinTSAccess(
         bankCode: bankCode, userID: user, customerID: user, securityFunction: 921, systemID: "SNTLSYS1"))
@@ -73,11 +75,12 @@ import Testing
         }
     }
 
-    private func sync(_ bank: Bank, _ ledger: Ledger, _ log: Log = Log(), pin: String? = FinTSSyncCommandTests.pin) async throws -> Int32 {
+    private func sync(_ bank: Bank, _ ledger: Ledger, _ log: Log = Log(), pin: String? = FinTSSyncCommandTests.pin,
+                      now: Date = FinTSSyncCommandTests.now) async throws -> Int32 {
         try await KontorCommandLine.sync(
             Self.login, secrets: RecordingSecretStore(["fints.product-id": Data("SNTLPRODUCT".utf8)]), ledger: ledger,
             console: Console(ask: { prompt, hidden in log.add("\(hidden ? "hidden" : "echo"): \(prompt)"); return pin },
-                             show: { log.add($0) }),
+                             show: { log.add($0) }), now: now,
             send: { try await bank.receive($0) }, sleep: { _ in })
     }
 
@@ -99,6 +102,16 @@ import Testing
         #expect(await bank.ends == 2)
         #expect(log.lines.filter { $0.hasPrefix("hidden") }.count == 1 && !log.lines.contains { $0.hasPrefix("echo") })
         for secret in [Self.pin, Self.user, "SNTL Kauf", "95"] { #expect(!log.lines.joined().contains(secret)) }
+    }
+
+    /// The bank keeps 360 days: a start date before that is left out rather than sent.
+    @Test(arguments: [(359, "20261208"), (360, nil)] as [(Double, String?)])
+    func aGapLongerThanTheBankKeepsAsksForEverything(days: Double, expected: String?) async throws {
+        let bank = Bank(), ledger = try Ledger(path: ":memory:", cipher: TestFieldCipher())
+        _ = try await sync(bank, ledger)
+        let start = Date(timeIntervalSince1970: 1_796_688_000) // 2026-12-08, 14 days before the booking
+        _ = try await sync(bank, ledger, now: start.addingTimeInterval(days * 86_400))
+        #expect(await bank.orders.last { $0.id == "HKKAZ" }?.field(4) == expected.map(Field.text))
     }
 
     /// The connection ID is stored in plaintext, so it must not name the bank.
