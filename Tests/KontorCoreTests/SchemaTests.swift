@@ -10,7 +10,7 @@ import Testing
     }
     _ = try Ledger(path: path, cipher: TestFieldCipher())
     let db = try Database(path: path)
-    #expect(try db.query("PRAGMA user_version").first?["user_version"]?.int64 == 4)
+    #expect(try db.query("PRAGMA user_version").first?["user_version"]?.int64 == 5)
     let tables = try db.query("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").compactMap { $0["name"]?.string }
     #expect(tables == [
         "account", "activity", "balance_snapshot", "connection", "holding_set", "holding_snapshot",
@@ -32,7 +32,7 @@ import Testing
     #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
 }
 
-@Test(arguments: [1, 2, 3, 5])
+@Test(arguments: [1, 2, 3, 4, 6])
 func unsupportedSchemaIsRefusedAndDataKept(version: Int) throws {
     let path = NSTemporaryDirectory() + "kontor-schema-\(UUID().uuidString).db"
     defer {

@@ -205,10 +205,10 @@ struct Mutation3fMT940Tests {
         #expect(parseError(lines) == malformedAt(bad, in: lines, ":61:"))
     }
 
-    // MARK: booking-date year: the candidate closest to the anchor
+    // MARK: booking-date year: the candidate closest to the value date
 
-    @Test func bookingYearIsTheCandidateClosestToTheAnchor() throws {
-        let lines = statement([":61:2707020702C1,00NTRFNONREF", ":61:2607030703C1,00NTRFNONREF"],
+    @Test func bookingYearIsTheCandidateClosestToTheValueDate() throws {
+        let lines = statement([":61:2701010702C1,00NTRFNONREF", ":61:2701010703C1,00NTRFNONREF"],
                               closing: "C270101EUR2,00")
         let entries = try MT940.parse(file(lines))[0].entries
         // 2027-07-02 is 182 days after 2027-01-01 (2026-07-02 is 183 before); 2026-07-03 is 182 before.

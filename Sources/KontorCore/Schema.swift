@@ -1,8 +1,10 @@
 import Foundation
 
 /// Until the first release, edit this create script and bump the version; older files are refused.
+/// Also bump it when stored external IDs are derived differently (v5: MT940 booking year), or a re-sync
+/// would insert every changed row a second time beside the old one.
 enum Schema {
-    private static let version: Int64 = 4
+    private static let version: Int64 = 5
     private static let create = """
         CREATE TABLE connection (
             id TEXT PRIMARY KEY,
