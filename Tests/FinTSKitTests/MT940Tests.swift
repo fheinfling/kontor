@@ -221,18 +221,28 @@ struct MT940Tests {
         equal(e.bookingDate, day(2026, 12, 31))
     }
 
-    @Test func ordinaryBookingDateTakesAnchorYear() throws {
+    /// Banks may send a whole year as one statement, so the closing date says nothing about an entry's year.
+    @Test func aLongStatementKeepsEachEntrysOwnYear() throws {
+        let lines = single([":61:2512301231C1,00NTRFNONREF", ":61:2512310102C1,00NTRFNONREF", ":61:2603020301C1,00NTRFNONREF",
+                            ":61:2606150615C1,00NTRFNONREF", ":61:260620C1,00NTRFNONREF", ":61:2612221222C1,00NTRFNONREF"],
+                           closing: "C261223EUR6,00")
+        #expect(try MT940.parse(file(lines))[0].entries.map(\.bookingDate)
+            == [day(2025, 12, 31), day(2026, 1, 2), day(2026, 3, 1), day(2026, 6, 15), day(2026, 6, 20), day(2026, 12, 22)])
+    }
+
+    @Test func ordinaryBookingDateTakesTheValueYear() throws {
         let e = try onlyEntry(single([":61:2606150615C1,00NTRFNONREF"], closing: "C260615EUR1,00"))
         equal(e.bookingDate, day(2026, 6, 15))
     }
 
-    @Test func missingBookingDateUsesClosingDate() throws {
+    /// Not the closing date: that is the day of the request, so a repeated fetch would move the booking.
+    @Test func missingBookingDateUsesTheValueDate() throws {
         let e = try onlyEntry(single([":61:261231C1,00NTRFNONREF"], closing: "C270102EUR1,00"))
         equal(e.valueDate, day(2026, 12, 31))
-        equal(e.bookingDate, day(2027, 1, 2))
+        equal(e.bookingDate, day(2026, 12, 31))
     }
 
-    @Test func intermediateClosingIsTheAnchorToo() throws {
+    @Test func intermediateClosingAllowsABookingInTheNextYear() throws {
         let lines = [":20:SNTLREF", account, ":28C:0/1", ":60F:C261229EUR0,00",
                      ":61:2612310102C1,00NTRFNONREF", ":62M:C261231EUR1,00", "-"]
         let e = try MT940.parse(file(lines))[0].entries[0]
@@ -244,7 +254,7 @@ struct MT940Tests {
         equal(nineties.valueDate, day(1999, 12, 31))
         equal(nineties.bookingDate, day(1999, 12, 31))
 
-        // 00 maps to 2000 and a December booking date is the day before the anchor, in 1999.
+        // 00 maps to 2000 and a December booking date is the closest to the value date in 1999.
         let turn = try onlyEntry(single([":61:0001021231C1,00NTRFNONREF"], closing: "C000102EUR1,00"))
         equal(turn.valueDate, day(2000, 1, 2))
         equal(turn.bookingDate, day(1999, 12, 31))

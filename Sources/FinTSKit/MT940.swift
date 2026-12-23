@@ -124,9 +124,10 @@ private func dayNumber(_ date: FinTSDate) -> Int {
     let year = date.month <= 2 ? date.year - 1 : date.year, shifted = (date.month + 9) % 12
     return year * 365 + year / 4 - year / 100 + year / 400 + (153 * shifted + 2) / 5 + date.day
 }
-/// No year in the booking date (DF p192, p217): the year of {anchor−1, anchor, anchor+1} closest to the
-/// anchor (the `:62F:`/`:62M:` date); a tie or no valid candidate is rejected; a missing date is the anchor.
-private func bookingDate(_ monthDay: (month: Int, day: Int)?, anchor: FinTSDate) -> FinTSDate? {
+/// No year in the booking date (DF p192, p217): the year that puts it closest to the entry's value date;
+/// a tie or no valid candidate is rejected; a missing date is the value date. Never the closing date: a statement can
+/// span a year or more.
+private func bookingDate(_ monthDay: (month: Int, day: Int)?, valueDate anchor: FinTSDate) -> FinTSDate? {
     guard let monthDay else { return anchor }
     let candidates = (anchor.year - 1...anchor.year + 1).compactMap { try? FinTSDate(year: $0, month: monthDay.month, day: monthDay.day) }
     let ranked = candidates.map { ($0, abs(dayNumber($0) - dayNumber(anchor))) }
@@ -301,10 +302,10 @@ private struct Parser {
     }
 
     mutating func close(_ number: Int) throws(MT940Error) {
-        guard let anchor = closingDate else { throw malformed(number, "-") }
+        guard let closingDate else { throw malformed(number, "-") }
         var entries: [MT940.Entry] = []
         for item in pending {
-            guard let booked = bookingDate(item.booking, anchor: anchor) else { throw malformed(item.line, ":61:") }
+            guard let booked = bookingDate(item.booking, valueDate: item.valueDate) else { throw malformed(item.line, ":61:") }
             let details = item.details
             entries.append(MT940.Entry(
                 valueDate: item.valueDate, bookingDate: booked, mark: item.mark, amount: item.amount,
@@ -316,7 +317,7 @@ private struct Parser {
         // Opening + signed entries must equal closing; the fail-closed guard on the sign table.
         guard entries.reduce(opening, { $0 + $1.amount }) == closing else { throw .balanceMismatch(statement: statements.count) }
         statements.append(MT940.Statement(account: account, currency: currency, opening: opening, closing: closing,
-                                          closingDate: anchor, entries: entries))
-        last = ""; closed = false; pending = []; closingDate = nil
+                                          closingDate: closingDate, entries: entries))
+        last = ""; closed = false; pending = []; self.closingDate = nil
     }
 }
