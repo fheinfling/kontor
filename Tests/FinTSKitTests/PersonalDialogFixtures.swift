@@ -312,6 +312,11 @@ extension DFx {
 
     static func parameters(_ methods: [[String]], version: Int = 7, pins: Bool = true, minPIN: String = "5",
                            maxPIN: String = "20", pairs: [String]? = nil) throws -> BankParameters {
+        try BankParameters(segments: parameterSegments(methods, version: version, pins: pins, minPIN: minPIN,
+                                                       maxPIN: maxPIN, pairs: pairs))
+    }
+    static func parameterSegments(_ methods: [[String]], version: Int = 7, pins: Bool = true, minPIN: String = "5",
+                                  maxPIN: String = "20", pairs: [String]? = nil) -> [Segment] {
         var segments = [seg("HIBPA", 3, [[String(bpdVersion)], ["280", bankCode], ["Testbank"], ["1"], ["1"], ["300"],
                                           ["1024"], ["60"], ["300"]])]
         segments[0].number = 2
@@ -326,7 +331,7 @@ extension DFx {
             hipins.number = 5
             segments.append(hipins)
         }
-        return try BankParameters(segments: segments)
+        return segments
     }
     static func decoupledBPD(max: String = "30", first: String = "5", next: String = "2", manual: String = "J",
                              automatic: String = "J") throws -> BankParameters {

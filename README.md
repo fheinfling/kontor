@@ -49,6 +49,15 @@ The anonymous probe is `kontor fints probe 12345678 https://fints.testbank.examp
 It sends the Keychain product ID to the URL given, whose host must be in the allowed-hosts list.
 Complete the [first-contact checks](docs/fints-probe.md) before contacting a bank. The probe uses no customer login and stores no bank data.
 
+## First sign-in at a bank
+`kontor fints login 12345678 https://fints.testbank.example/` (synthetic example) asks for the login name and the PIN,
+waits for the approval in the banking app, and ends the dialog. It reads no accounts yet.
+
+The PIN is typed at the terminal each time, is not shown, and is never stored; it cannot be passed as an argument or
+piped in. The Keychain keeps the login name, the bank's URL, the TAN method and the system ID the bank issued (service
+`com.franzheinfling.kontor`, account `fints.logins.v1`). **A rejected PIN is not sent again**, but every run counts as a
+new attempt at the bank, which may lock the access after a few.
+
 ## Allowed hosts
 `kontor fints` contacts only hosts listed in `~/Library/Application Support/kontor/allowed-hosts`, one hostname
 per line, exact match, `#` for comments. Without the file it contacts nothing. A connector in another package must

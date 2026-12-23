@@ -42,6 +42,7 @@ public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertibl
     case unexpectedResponse(DialogStep, ResponseViolation)
     case bankParameters(FinTSError)
     case invalidSystemID, pinTanNotOffered, pinLengthRejected(Int?, Int?), scaUnsupported(SCAIssue)
+    case methodChoiceRequired([Int])
     case methodNotAllowed([Int]), authenticationFailed(String), accessLocked(String), bankAborted([FeedbackCode])
     case notReadOnly(String), dialogClosed, dialogBusy
     case scaNotApproved([FeedbackCode]), scaTimedOut, scaCancelled, scaPollLimit, tanRejected([FeedbackCode])
@@ -74,6 +75,8 @@ public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertibl
             "the PIN length is outside the bank's limits (\(minimum.map(String.init) ?? "?")–"
                 + "\(maximum.map(String.init) ?? "?") characters); nothing was sent"
         case .scaUnsupported(let issue): "the TAN method cannot be used: \(issue)"
+        case .methodChoiceRequired(let offered):
+            "choose one of the bank's TAN methods: \(offered.map(String.init).joined(separator: ", "))"
         case .methodNotAllowed(let allowed):
             "the TAN method is not allowed for this user; allowed: \(allowed.map(String.init).joined(separator: ", "))"
         case .authenticationFailed(let code): "bank reports a PIN failure (\(code)); check the PIN before trying again"
@@ -85,7 +88,7 @@ public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertibl
         case .scaNotApproved(let codes):
             "the bank reports the approval as not given: \(codes.map(\.description).joined(separator: ", "))"
         case .scaTimedOut: "the approval was not given within 7 minutes"
-        case .scaCancelled: "the approval was cancelled"
+        case .scaCancelled: "cancelled"
         case .scaPollLimit: "the approval was not given within the bank's number of status requests"
         case .tanRejected(let codes):
             "the bank rejected the TAN: \(codes.map(\.description).joined(separator: ", ")); it is not sent again"
