@@ -60,9 +60,23 @@ struct Mutation3fMT940Tests {
 
     // MARK: lines, terminator, continuation (DF p111: content never starts a line with ":" or "-")
 
-    @Test func continuationLineStartingWithADashIsMalformed() {
-        let lines = statement([":61:261230C0,00NTRFNONREF", ":86:SNTL ONE", "-SNTL TWO"])
-        #expect(parseError(lines) == malformedAt("-SNTL TWO", in: lines, ":86:"))
+    /// DF p113 forbids these line starts, but banks wrap the payer's text wherever it falls.
+    @Test(arguments: ["-SNTL TWO", ":SNTL TWO", "-", ":8:SNTL"])
+    func aWrappedDescriptionLineMayStartWithADashOrColon(line: String) throws {
+        let entries = [":61:261230C1,00NTRFNONREF", ":86:SNTL ONE", line, ":61:261230C2,00NTRFNONREF", ":86:SNTL NEXT"]
+        let parsed = try MT940.parse(file(statement(entries, closing: "C261230EUR3,00")))
+        #expect(parsed.first?.entries.map(\.purpose) == ["SNTL ONE" + line, "SNTL NEXT"])
+    }
+
+    @Test(arguments: ["-SNTL", ":SNTL"]) func otherFieldsStillRefuseSuchLines(line: String) {
+        let lines = statement([":61:261230C0,00NTRFNONREF", line])
+        #expect(parseError(lines) == malformedAt(line, in: lines, ":61:"))
+    }
+
+    /// Text swallowing a broken entry must not pass: the amounts no longer add up.
+    @Test func anEntryLostInTextFailsTheBalanceCheck() {
+        let lines = statement([":61:261230C1,00NTRFNONREF", ":86:SNTL", ":61261230C2,00NTRFNONREF"], closing: "C261230EUR3,00")
+        #expect(parseError(lines) == .balanceMismatch(statement: 0))
     }
 
     @Test func onlyABareDashTerminatesAStatement() {
@@ -246,11 +260,20 @@ struct Mutation3fMT940Tests {
 
     // MARK: :86: (DF p220-221)
 
-    @Test(arguments: [":86:166?", ":86:166?2", ":86:166?20SNTL?99SNTL", ":86:166?11SNTL", ":86:166?20SNTLA?20SNTLB",
-                      ":86:166?32SNTLA?32SNTLB", ":86:166?20EREF+SNTLA?21EREF+SNTLB"])
-    func structuredDetailsWithBadKeysAreMalformed(bad: String) {
-        let lines = statement([":61:261230C1,00NTRFNONREF", bad], closing: "C261230EUR1,00")
-        #expect(parseError(lines) == malformedAt(bad, in: lines, ":86:"))
+    /// A `?` that starts no unused subfield is what the payer typed; it stays in the field it stands in.
+    @Test(arguments: [("166?", "166?"), ("166?2", "166?2"), ("166?11SNTL", "166?11SNTL"),
+                      ("166?20SNTL?99SNTL", "SNTL?99SNTL"), ("166?20SNTLA?20SNTLB", "SNTLA?20SNTLB"),
+                      ("166?20SVWZ+SNTL ok? ja?21 und?", "SNTL ok? ja und?"),
+                      ("166?20SVWZ+SNTLA?21SVWZ+SNTLB", "SNTLASVWZ+SNTLB")])
+    func questionMarksAndRepeatedKeysAreText(content: String, purpose: String) throws {
+        let value = try entry([":61:261230C1,00NTRFNONREF", ":86:" + content], closing: "C261230EUR1,00")
+        #expect(value.purpose == purpose)
+    }
+
+    @Test func repeatedNamesAndReferencesKeepTheirText() throws {
+        let value = try entry([":61:261230C1,00NTRFNONREF", ":86:166?20EREF+SNTLA?21EREF+SNTLB?32SNTLC?32SNTLD"],
+                              closing: "C261230EUR1,00")
+        #expect(value.endToEndReference == "SNTLAEREF+SNTLB" && value.counterpartyName == "SNTLC?32SNTLD")
     }
 
     @Test func twoDigitsThenQuestionMarkStayUnstructured() throws {

@@ -174,25 +174,31 @@ private struct Details {
     var gvc: String?, bookingText: String?, purpose: String?, name: String?, iban: String?, bic: String?
     var endToEnd: String?, mandate: String?, creditor: String?
 }
-/// DF p196, p208, p222–223. Lines are already joined without a separator.
-private func details(_ bytes: [UInt8]) -> Details? {
+/// DF p196, p208, p222–223. Lines are already joined without a separator. Banks pass on what the payer typed, so a
+/// `?` that starts no unused subfield and a repeated SEPA identifier are text of the field they stand in. Nothing is
+/// dropped or refused: this is descriptive text only, and the balance check guards the amounts.
+private func details(_ bytes: [UInt8]) -> Details {
     guard bytes.count >= 4, bytes[0..<3].allSatisfy(isDigit), bytes[3] == question else { return Details(purpose: text(bytes)) }
-    var fields: [Int: ArraySlice<UInt8>] = [:], index = 3
+    var fields: [Int: [UInt8]] = [:], open: Int?, index = 3
     while index < bytes.count {
-        guard bytes[index] == question, index + 2 < bytes.count, let key = number(bytes[index + 1...index + 2]),
-              subfieldKeys.contains(key), fields[key] == nil else { return nil }
-        let end = bytes[(index + 3)...].firstIndex(of: question) ?? bytes.count
-        fields[key] = bytes[(index + 3)..<end]; index = end
+        if bytes[index] == question, index + 2 < bytes.count, let key = number(bytes[index + 1...index + 2]),
+           subfieldKeys.contains(key), fields[key] == nil {
+            fields[key] = []; open = key; index += 3
+        } else {
+            // Text before any subfield: not the structured form after all.
+            guard let open else { return Details(purpose: text(bytes)) }
+            fields[open]?.append(bytes[index]); index += 1
+        }
     }
     let parts = (Array(20...29) + Array(60...63)).compactMap { fields[$0] }
     var sepa: [String: [UInt8]] = [:], current: String?
     for part in parts {
-        if let identifier = sepaIdentifiers.first(where: { part.starts(with: $0.utf8) }) {
-            guard sepa[identifier] == nil else { return nil }
+        if let identifier = sepaIdentifiers.first(where: { part.starts(with: $0.utf8) }),
+           sepa[identifier] == nil {
             sepa[identifier] = Array(part.dropFirst(identifier.utf8.count)); current = identifier
         } else if let current { sepa[current]?.append(contentsOf: part) }
     }
-    let name = fields[32].map(Array.init) ?? [], purpose = sepa["SVWZ+"] ?? parts.flatMap { $0 }
+    let name = fields[32] ?? [], purpose = sepa["SVWZ+"] ?? parts.flatMap { $0 }
     return Details(gvc: latin1(bytes[0..<3]), bookingText: text(fields[0]), purpose: text(purpose),
                    name: text(name + (fields[33] ?? [])), iban: text(fields[31]), bic: text(fields[30]),
                    endToEnd: text(sepa["EREF+"]), mandate: text(sepa["MREF+"]), creditor: text(sepa["CRED+"]))
@@ -214,9 +220,12 @@ private struct Parser {
 
     mutating func consume(_ line: ArraySlice<UInt8>, _ number: Int) throws(MT940Error) {
         if line.isEmpty && last.isEmpty { return } // DF p113: leading <CR><LF>; blank lines between statements.
-        let terminator = line.count == 1 && line.first == dash
-        guard line.first == colon || terminator else {
-            guard let spare = field?.spare, spare > 0, line.first != dash else { throw malformed(number, field?.tag ?? ":20:") }
+        // DF p113 forbids a leading colon or dash on a continuation line, but wrapped `:86:` text can have one.
+        let inText = field?.tag == ":86:"
+        let terminator = line.count == 1 && line.first == dash && (closed || !inText)
+        let tagged = line.first == colon && (!inText || tags.contains { line.starts(with: $0.utf8) })
+        guard tagged || terminator else {
+            guard let spare = field?.spare, spare > 0, inText || line.first != dash else { throw malformed(number, field?.tag ?? ":20:") }
             field?.content.append(contentsOf: line); field?.spare -= 1
             return
         }
@@ -255,8 +264,7 @@ private struct Parser {
             pending.append(entry)
         case ":86:":
             guard !closed else { break } // DF p219: statement-level free text, not read.
-            guard let details = details(current.content) else { valid = false; break }
-            pending[pending.count - 1].details = details
+            pending[pending.count - 1].details = details(current.content)
         case ":62F:", ":62M:":
             guard let balance = cursor.balance(zeroDate: false), balance.currency == currency else { valid = false; break }
             closing = balance.amount; closingDate = balance.date
