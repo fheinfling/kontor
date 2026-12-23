@@ -17,22 +17,29 @@ extension KontorCommandLine {
         guard let url = parts.url else { throw .usage("invalid FinTS URL") }
         return url
     }
-    static func fintsProbe(_ arguments: [String], secrets: any SecretStore,
-                           allowedHosts: () -> AllowedHosts) async throws {
-        guard arguments.count == 2 else { throw CLIError.usage("expected fints probe BLZ URL") }
-        let bankCode = arguments[0]
-        do { try AnonymousDialog.validateBankCode(bankCode) }
-        catch { throw CLIError.usage(error.description) }
-        let url = try bankURL(arguments[1])
-        // Before the Keychain is read: a host that is not listed stops here.
-        let transport = try HTTPSTransport(url: url, allowedHosts: allowedHosts())
-        defer { transport.session.finishTasksAndInvalidate() }
+    /// The leading BLZ and URL of every fints command.
+    static func bankArguments(_ arguments: [String]) throws(CLIError) -> (bankCode: String, url: URL) {
+        do { try AnonymousDialog.validateBankCode(arguments[0]) }
+        catch { throw .usage(error.description) }
+        return (arguments[0], try bankURL(arguments[1]))
+    }
+    static func fintsProductID(_ secrets: any SecretStore) throws -> String {
         guard let productID = try secrets.getString(fintsProductIDKey) else {
             throw CLIError.failed(
                 "no FinTS product ID in the Keychain (service com.franzheinfling.kontor, account fints.product-id); "
                     + "add it with: security add-generic-password -s com.franzheinfling.kontor -a fints.product-id -w"
             )
         }
+        return productID
+    }
+    static func fintsProbe(_ arguments: [String], secrets: any SecretStore,
+                           allowedHosts: () -> AllowedHosts) async throws {
+        guard arguments.count == 2 else { throw CLIError.usage("expected fints probe BLZ URL") }
+        let (bankCode, url) = try bankArguments(arguments)
+        // Before the Keychain is read: a host that is not listed stops here.
+        let transport = try HTTPSTransport(url: url, allowedHosts: allowedHosts())
+        defer { transport.session.finishTasksAndInvalidate() }
+        let productID = try fintsProductID(secrets)
         print(try await probe(bankCode: bankCode, url: url, productID: productID, send: transport.post))
     }
     /// Scrub even bank-controlled display fields and injected transport errors before output.

@@ -12,6 +12,8 @@ public enum KontorCommandLine {
           holdings --account ID   latest holdings for one depot
           sync [connection ...]   run all connectors, or the named ones
           fints probe BLZ URL     anonymous FinTS dialog: fetch the bank's public parameters and print a summary
+          fints login BLZ URL     first sign-in at a bank; asks for the login name and PIN, stores no PIN
+            [--method NUMBER]     TAN method; default is the bank's only app-approval method
           runs                    recent sync runs
           schedule [--off]        register (or remove) the launch agent, every 4 hours
           db-path                 print the database path
@@ -59,8 +61,15 @@ public enum KontorCommandLine {
                         allowedHosts: () -> AllowedHosts) async throws -> Int32 {
         switch command {
         case "fints":
-            guard arguments.first == "probe" else { print(usage); return 2 }
-            try await fintsProbe(Array(arguments.dropFirst()), secrets: secrets, allowedHosts: allowedHosts)
+            let rest = Array(arguments.dropFirst())
+            switch arguments.first {
+            case "probe": try await fintsProbe(rest, secrets: secrets, allowedHosts: allowedHosts)
+            case "login":
+                try await fintsLogin(rest, secrets: secrets, allowedHosts: allowedHosts, console: .terminal)
+            default:
+                print(usage)
+                return 2
+            }
         case "db-path":
             print(databasePath)
         case "accounts":
