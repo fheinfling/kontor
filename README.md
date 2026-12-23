@@ -24,6 +24,7 @@ Licensed for noncommercial use only: see [LICENSE.md](LICENSE.md).
 |---|---|---|
 | `KontorCore` | Foundation | models, ledger over the system SQLite, `Connector` and adapter protocols, sync engine, CSV |
 | `FinTSKit` | Foundation | FinTS message parsing, anonymous dialog and public bank parameters; no networking |
+| `KontorFinTS` | Foundation | the FinTS connector: accounts, balances and transactions from an open dialog as ledger records |
 | `KontorApple` | Security, CryptoKit, … | Keychain, field cipher, notifier, launch agent |
 | `KontorCLI` | all of the above | the command-line tool as a library: `KontorCommandLine.run(arguments:connectors:)` |
 | `kontor` | `KontorCLI` | the executable; registers no connectors |
@@ -51,12 +52,20 @@ Complete the [first-contact checks](docs/fints-probe.md) before contacting a ban
 
 ## First sign-in at a bank
 `kontor fints login 12345678 https://fints.testbank.example/` (synthetic example) asks for the login name and the PIN,
-waits for the approval in the banking app, and ends the dialog. It reads no accounts yet.
+waits for the approval in the banking app if the bank wants one, and ends the dialog. It reads no accounts.
 
 The PIN is typed at the terminal each time, is not shown, and is never stored; it cannot be passed as an argument or
 piped in. The Keychain keeps the login name, the bank's URL, the TAN method and the system ID the bank issued (service
 `com.franzheinfling.kontor`, account `fints.logins.v1`). **A rejected PIN is not sent again**, but every run counts as a
 new attempt at the bank, which may lock the access after a few.
+
+## Balances and transactions
+`kontor fints sync` asks for the PIN, then stores the booked balance and the booked transactions of every account the
+bank allows it to read, encrypted, in the local ledger. The first run fetches everything the bank keeps; later runs
+only what is new, with 14 days of overlap. The bank may ask for more than one approval. A failed run is not retried.
+Show the result with `kontor accounts` and `kontor transactions --account ID`.
+
+Pending transactions and securities are not read.
 
 ## Allowed hosts
 `kontor fints` contacts only hosts listed in `~/Library/Application Support/kontor/allowed-hosts`, one hostname

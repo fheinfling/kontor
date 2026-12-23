@@ -9,11 +9,13 @@ public enum KontorCommandLine {
 
           accounts [--all]        list accounts with their latest balance
           balances --account ID   balance history for one account
+          transactions --account ID   booked transactions of one account, newest first
           holdings --account ID   latest holdings for one depot
           sync [connection ...]   run all connectors, or the named ones
           fints probe BLZ URL     anonymous FinTS dialog: fetch the bank's public parameters and print a summary
           fints login BLZ URL     first sign-in at a bank; asks for the login name and PIN, stores no PIN
             [--method NUMBER]     TAN method; default is the bank's only app-approval method
+          fints sync [BLZ]        read accounts, balances and transactions; asks for the PIN every time
           runs                    recent sync runs
           schedule [--off]        register (or remove) the launch agent, every 4 hours
           db-path                 print the database path
@@ -66,6 +68,9 @@ public enum KontorCommandLine {
             case "probe": try await fintsProbe(rest, secrets: secrets, allowedHosts: allowedHosts)
             case "login":
                 try await fintsLogin(rest, secrets: secrets, allowedHosts: allowedHosts, console: .terminal)
+            case "sync":
+                return try await fintsSync(rest, secrets: secrets, allowedHosts: allowedHosts, openLedger: openLedger,
+                                           console: .terminal)
             default:
                 print(usage)
                 return 2
@@ -94,6 +99,14 @@ public enum KontorCommandLine {
             let ledger = try openLedger()
             let history = try await ledger.balanceHistory(accountID: id)
             printTable(["AT", "AMOUNT", "CCY"], history.map { [$0.at.formatted(.iso8601), "\($0.amount)", $0.currency] })
+        case "transactions":
+            let id = try requiredInt64(arguments, "--account")
+            let transactions = try await openLedger().transactions(accountID: id)
+            printTable(["BOOKED", "AMOUNT", "CCY", "COUNTERPARTY", "PURPOSE"], transactions.map {
+                // Booking days are stored as midnight UTC.
+                [$0.bookedAt.formatted(.iso8601.year().month().day()), "\($0.amount)", $0.currency,
+                 $0.counterparty ?? "-", $0.purpose ?? "-"]
+            })
         case "holdings":
             let id = try requiredInt64(arguments, "--account")
             let ledger = try openLedger()

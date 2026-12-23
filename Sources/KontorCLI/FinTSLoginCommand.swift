@@ -40,12 +40,9 @@ extension KontorCommandLine {
         // Read before contact: a broken item must not surface after the PIN was spent.
         _ = try storedLogins(secrets)
         let product = try FinTSProduct(id: try fintsProductID(secrets), version: fintsProductVersion)
-        let environment = DialogEnvironment(
-            send: send, sleep: sleep,
-            confirm: { console.ask("Press Return once you have approved, or type n to cancel: ", false)?.isEmpty == true },
-            readTAN: { console.ask("TAN (not shown): ", true).flatMap { try? FinTSTAN($0) } },
-            event: { show($0, on: console) }, now: { Date() }, timeZone: .current
-        )
+        let environment = environment(
+            console, approval: "Approve the sign-in in your banking app now. Approve nothing but a sign-in.",
+            send: send, sleep: sleep)
         let access = try await FinTSLogin.run(
             bankCode: bankCode, product: product, securityFunction: method,
             credentials: { method in
@@ -65,11 +62,22 @@ extension KontorCommandLine {
         console.show("Signed in. The login name and the bank's system ID are in the Keychain; the PIN is not.")
     }
 
-    private static func show(_ event: DialogEvent, on console: Console) {
+    /// The terminal side of a dialog. `approval` tells the user what they may approve.
+    static func environment(_ console: Console, approval: String, send: @escaping AnonymousDialog.Send,
+                            sleep: @escaping @Sendable (Duration) async throws -> Void) -> DialogEnvironment {
+        DialogEnvironment(
+            send: send, sleep: sleep,
+            confirm: { console.ask("Press Return once you have approved, or type n to cancel: ", false)?.isEmpty == true },
+            readTAN: { console.ask("TAN (not shown): ", true).flatMap { try? FinTSTAN($0) } },
+            event: { show($0, approval: approval, on: console) }, now: { Date() }, timeZone: .current
+        )
+    }
+
+    private static func show(_ event: DialogEvent, approval: String, on console: Console) {
         func bank(_ challenge: String?) -> String { challenge.map { "\nMessage from the bank: \(printable($0))" } ?? "" }
         switch event {
         case .approvalRequested(let challenge, _, _):
-            console.show("Approve the sign-in in your banking app now. Approve nothing but a sign-in." + bank(challenge))
+            console.show(approval + bank(challenge))
         case .tanRequested(let challenge): console.show("The bank asks for a TAN." + bank(challenge))
         case .approved: console.show("Approved.")
         case .stillPending, .noApprovalNeeded: break

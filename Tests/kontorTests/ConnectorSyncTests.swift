@@ -5,7 +5,7 @@ import Testing
 @testable import KontorCLI
 
 /// The same fixture cipher as KontorCoreTests. Deliberately insecure; never use outside tests.
-private struct TestFieldCipher: FieldCipher {
+struct TestFieldCipher: FieldCipher {
     enum Failure: Error { case context }
 
     func seal(_ plaintext: Data, context: String) throws -> Data {
