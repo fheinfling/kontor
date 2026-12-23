@@ -38,7 +38,7 @@ extension KontorCommandLine {
                       send: @escaping AnonymousDialog.Send,
                       sleep: @escaping @Sendable (Duration) async throws -> Void) async throws {
         // Read before contact: a broken item must not surface after the PIN was spent.
-        var logins = try storedLogins(secrets)
+        _ = try storedLogins(secrets)
         let product = try FinTSProduct(id: try fintsProductID(secrets), version: fintsProductVersion)
         let environment = DialogEnvironment(
             send: send, sleep: sleep,
@@ -49,7 +49,7 @@ extension KontorCommandLine {
         let access = try await FinTSLogin.run(
             bankCode: bankCode, product: product, securityFunction: method,
             credentials: { method in
-                console.show("Signing in at \(url.host ?? "") with \"\(printable(method.name))\". "
+                console.show("Signing in at \(printable(url.host ?? "")) with \"\(printable(method.name))\". "
                     + "kontor only reads accounts. The PIN is used now and not stored.")
                 guard let userID = console.ask("Login name: ", false), !userID.isEmpty,
                       let pin = console.ask("PIN or password (not shown): ", true), !pin.isEmpty else { return nil }
@@ -58,6 +58,8 @@ extension KontorCommandLine {
             },
             environment: environment
         )
+        // Read again: another sign-in may have finished during the approval.
+        var logins = try storedLogins(secrets)
         logins[bankCode] = StoredLogin(url: url, access: access)
         try secrets.set(fintsLoginsKey, try JSONEncoder().encode(logins))
         console.show("Signed in. The login name and the bank's system ID are in the Keychain; the PIN is not.")

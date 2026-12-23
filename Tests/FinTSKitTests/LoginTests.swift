@@ -79,6 +79,17 @@ struct LoginTests {
         }
     }
 
+    @Test func thePINIsNotAskedForWithAMethodTheDialogWouldRefuse() async {
+        let optical = await login(methods: [DFx.decoupledMethod(), DFx.group7("910", dk: "HHDOPT1")], [], requested: 910)
+        #expect(optical.error == .scaUnsupported(.optical))
+        let medium = await login(methods: [DFx.group7("942", mediumRequired: "2", activeMedia: "2")], [], requested: 942)
+        #expect(medium.error == .scaUnsupported(.tanMediumRequired))
+        for result in [optical, medium] {
+            #expect(result.asked.isEmpty)
+            #expect(await result.bank.total == 2)
+        }
+    }
+
     @Test func aRequestedMethodIsUsed() async {
         let result = await login([DFx.initStep(.exempt, syn: DFx.system)], requested: 942)
         #expect(result.access?.securityFunction == 942)

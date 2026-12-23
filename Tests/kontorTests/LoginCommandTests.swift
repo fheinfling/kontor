@@ -102,6 +102,17 @@ import Testing
         #expect(logins.count == 2)
     }
 
+    @Test func aSignInFinishedDuringTheApprovalIsKept() async throws {
+        let other = StoredLogin(url: url, access: FinTSAccess(bankCode: "87654321", userID: "u", customerID: "u",
+                                                              securityFunction: 921, systemID: "s"))
+        let item = try JSONEncoder().encode(["87654321": other])
+        let store = store(), bank = Bank(reject: false), terminal = Terminal([Self.user, Self.pin])
+        try await KontorCommandLine.login(bankCode: "12345678", url: url, method: nil, secrets: store,
+                                          console: terminal.console, send: { try await bank.receive($0) },
+                                          sleep: { _ in try store.set(KontorCommandLine.fintsLoginsKey, item) })
+        #expect(try KontorCommandLine.storedLogins(store).keys.sorted() == ["12345678", "87654321"])
+    }
+
     @Test func aRejectedPINIsSentOnceAndStoresNothing() async throws {
         let store = store(), bank = Bank(reject: true)
         await #expect(throws: FinTSDialogError.authenticationFailed("9942")) {

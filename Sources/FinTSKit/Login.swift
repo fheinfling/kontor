@@ -28,6 +28,7 @@ public enum FinTSLogin {
                                                        send: environment.send).parameters
         let method = try method(in: parameters, requested: securityFunction)
         let security = try SecuritySetup(securityFunction: method.securityFunction, tanMedium: nil)
+        _ = try PersonalDialog.usableMethod(security: security, parameters: parameters)
         guard let (user, pin) = try await credentials(method) else { throw FinTSDialogError.scaCancelled }
         let result = try await PersonalDialog.synchronize(user: user, pin: pin, product: product, security: security,
                                                           parameters: parameters, environment: environment)

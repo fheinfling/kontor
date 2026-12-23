@@ -115,7 +115,18 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
     /// p.64; pp.173–175); TAN entry works from #6 (B.4.3.3, pp.51–53); optical and push methods are out of scope.
     private static func checkPreconditions(pin: FinTSPIN, security: SecuritySetup,
                                            parameters: BankParameters) throws(FinTSDialogError) -> BankParameters.TANMethod {
-        guard let pinTan = parameters.pinTan else { throw .pinTanNotOffered }
+        let method = try usableMethod(security: security, parameters: parameters)
+        let length = pin.text.unicodeScalars.count, limits = parameters.pinTan
+        if length < (limits?.minimumPIN ?? 0) || length > (limits?.maximumPIN ?? Int.max) {
+            throw .pinLengthRejected(limits?.minimumPIN, limits?.maximumPIN)
+        }
+        return method
+    }
+
+    /// The part that needs no PIN, so a caller can refuse before asking for one.
+    static func usableMethod(security: SecuritySetup,
+                             parameters: BankParameters) throws(FinTSDialogError) -> BankParameters.TANMethod {
+        guard parameters.pinTan != nil else { throw .pinTanNotOffered }
         guard let method = parameters.method(security.securityFunction) else { throw .scaUnsupported(.noHKTAN7) }
         switch method.dkMethod {
         case .hhd, .hhduc, .hhdopt1: throw .scaUnsupported(.optical)
@@ -128,10 +139,6 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
         // PIN/TAN B.5.2, pp.65–66: the medium name is mandatory with more than one active medium.
         if method.mediumRequired == 2, (method.activeMedia ?? 0) > 1, security.tanMedium == nil {
             throw .scaUnsupported(.tanMediumRequired)
-        }
-        let length = pin.text.unicodeScalars.count
-        if length < (pinTan.minimumPIN ?? 0) || length > (pinTan.maximumPIN ?? Int.max) {
-            throw .pinLengthRejected(pinTan.minimumPIN, pinTan.maximumPIN)
         }
         return method
     }
