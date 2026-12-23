@@ -45,7 +45,7 @@ private struct Fixture {
 
     func checkStoredValues() throws {
         let db = try Database(path: path)
-        #expect(try db.query("PRAGMA user_version").first?["user_version"]?.int64 == 4)
+        #expect(try db.query("PRAGMA user_version").first?["user_version"]?.int64 == 5)
         for (table, values) in Self.values {
             let row = try #require(db.query("SELECT * FROM \"\(table)\"").first)
             for (column, expected) in values {
