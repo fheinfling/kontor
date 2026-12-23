@@ -16,7 +16,8 @@ public struct FinTSProduct: Sendable, CustomStringConvertible, CustomDebugString
 public enum DialogStep: Sendable, Equatable { case initialization, order, statusRequest, end }
 public enum ResponseViolation: Sendable, Equatable {
     case encrypted, messageNumber, missingReference, referenceMismatch, dialogID, missingBankParameters
-    case unencrypted, abortWithoutError, missingTANResponse, unclearAuthentication, missingSystemID, invalidContinuation
+    case unencrypted, abortWithoutError, missingTANResponse, unclearAuthentication, missingSystemID, invalidContinuation,
+         missingOrderData
 }
 /// Why the configured two-step method cannot be used (PIN/TAN B.4.3, pp.50–55; B.5.2, pp.64–69).
 public enum SCAIssue: Sendable, Equatable { case noHKTAN7, notDecoupled, push, tanEntry, tanMediumRequired, optical }
@@ -45,6 +46,7 @@ public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertibl
     case methodChoiceRequired([Int])
     case methodNotAllowed([Int]), authenticationFailed(String), accessLocked(String), bankAborted([FeedbackCode])
     case notReadOnly(String), dialogClosed, dialogBusy
+    case orderNotOffered(FinTSAccount.Order), invalidStatements(MT940Error)
     case scaNotApproved([FeedbackCode]), scaTimedOut, scaCancelled, scaPollLimit, tanRejected([FeedbackCode])
     case transportFailed(DialogStep), invalidRequest(DialogStep, FinTSError), invalidResponse(DialogStep, FinTSError)
     public var description: String {
@@ -83,6 +85,8 @@ public enum FinTSDialogError: Error, Sendable, Equatable, CustomStringConvertibl
         case .accessLocked(let code): "bank reports the access as locked (\(code))"
         case .bankAborted(let codes): "bank aborted the dialog: \(codes.map(\.description).joined(separator: ", "))"
         case .notReadOnly(let id): "refusing to send \(validSegmentID(id) ? id : "<invalid>"): not a read-only order"
+        case .orderNotOffered(let order): "the bank does not offer \(order.rawValue) in version 6"
+        case .invalidStatements(let error): "unreadable statements from the bank: \(error)"
         case .dialogBusy: "another order is still in progress in this FinTS dialog"
         case .dialogClosed: "the FinTS dialog has already ended"
         case .scaNotApproved(let codes):

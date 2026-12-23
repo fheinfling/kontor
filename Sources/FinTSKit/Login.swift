@@ -36,6 +36,22 @@ public enum FinTSLogin {
                            securityFunction: method.securityFunction, systemID: result.systemID)
     }
 
+    /// A dialog for orders with a stored access. As in `run`, the PIN is asked only once the bank has answered and
+    /// the stored method still works, and nothing is retried. The caller ends the dialog.
+    public static func open(
+        _ access: FinTSAccess, product: FinTSProduct,
+        pin: @Sendable (BankParameters.TANMethod) async throws -> FinTSPIN?, environment: DialogEnvironment
+    ) async throws -> PersonalDialog {
+        let user = try FinTSUser(bankCode: access.bankCode, userID: access.userID, customerID: access.customerID)
+        let parameters = try await AnonymousDialog.run(bankCode: access.bankCode, product: product,
+                                                       send: environment.send).parameters
+        let security = try SecuritySetup(securityFunction: access.securityFunction, tanMedium: nil)
+        let method = try PersonalDialog.usableMethod(security: security, parameters: parameters)
+        guard let pin = try await pin(method) else { throw FinTSDialogError.scaCancelled }
+        return try await PersonalDialog.open(user: user, pin: pin, product: product, systemID: access.systemID,
+                                             security: security, parameters: parameters, environment: environment)
+    }
+
     /// The requested method, or the bank's only app-approval (Decoupled) method. Never a guess between several.
     static func method(in parameters: BankParameters,
                        requested: Int?) throws(FinTSDialogError) -> BankParameters.TANMethod {

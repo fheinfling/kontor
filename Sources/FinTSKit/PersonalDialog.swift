@@ -62,7 +62,8 @@ public actor PersonalDialog: CustomStringConvertible, CustomReflectable {
     }
 
     private let user: FinTSUser, pin: FinTSPIN, product: FinTSProduct, security: SecuritySetup, systemID: String?
-    private let parameters: BankParameters, method: BankParameters.TANMethod, environment: DialogEnvironment
+    let parameters: BankParameters
+    private let method: BankParameters.TANMethod, environment: DialogEnvironment
     private var dialogID: String?
     private var messageNumber = 0
     private var ended = false

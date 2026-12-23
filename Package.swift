@@ -2,7 +2,7 @@
 import PackageDescription
 
 // Rule: this package has no dependencies. CI fails if `dependencies` is ever non-empty.
-// Rule: KontorCore and FinTSKit import Foundation only, so they build on Linux.
+// Rule: KontorCore, FinTSKit and KontorFinTS import Foundation only, so they build on Linux.
 //       Apple frameworks live in KontorApple and kontor. Those and KontorCLI, which uses KontorApple, only exist on Darwin.
 
 var targets: [Target] = [
@@ -16,17 +16,21 @@ var targets: [Target] = [
     .testTarget(name: "KontorCoreTests", dependencies: ["KontorCore"]),
     .target(name: "FinTSKit"),
     .testTarget(name: "FinTSKitTests", dependencies: ["FinTSKit"]),
+    // The FinTS connector, apart from the command line so another app can use it.
+    .target(name: "KontorFinTS", dependencies: ["KontorCore", "FinTSKit"]),
+    .testTarget(name: "KontorFinTSTests", dependencies: ["KontorFinTS"]),
 ]
 
 var products: [Product] = [
     .library(name: "KontorCore", targets: ["KontorCore"]),
     .library(name: "FinTSKit", targets: ["FinTSKit"]),
+    .library(name: "KontorFinTS", targets: ["KontorFinTS"]),
 ]
 
 #if canImport(Darwin)
 targets += [
     .target(name: "KontorApple", dependencies: ["KontorCore"]),
-    .target(name: "KontorCLI", dependencies: ["KontorCore", "KontorApple", "FinTSKit"]),
+    .target(name: "KontorCLI", dependencies: ["KontorCore", "KontorApple", "FinTSKit", "KontorFinTS"]),
     .executableTarget(name: "kontor", dependencies: ["KontorCLI"]),
     .testTarget(name: "KontorAppleTests", dependencies: ["KontorApple"]),
     // The subprocess tests run the built `kontor` binary, so they depend on the executable too.

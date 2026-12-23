@@ -42,6 +42,12 @@ public actor Ledger {
 
     // MARK: - Connections
 
+    /// A connection ID that is stable for `name` but does not reveal it: connection IDs are stored in plaintext,
+    /// while the provider's name is not.
+    public func opaqueConnectionID(kind: ConnectionKind, name: String) -> String {
+        "\(kind.rawValue)-" + fields.cipher.blindIndex(name, context: "connection.id").prefix(16)
+    }
+
     public func upsertConnection(id: String, kind: ConnectionKind) throws {
         guard kind.isStorable else { throw LedgerError.invalidConnectionKind }
         try db.run(
@@ -320,6 +326,33 @@ public actor Ledger {
                 )
             }
             return count
+        }
+    }
+
+    /// Newest first.
+    public func transactions(accountID: Int64) throws -> [TransactionRecord] {
+        let rows = try db.query(
+            """
+            SELECT t.*, a.external_id_sealed AS account_external_id FROM "transaction" t
+            JOIN account a ON a.id = t.account_id
+            WHERE t.account_id = ? ORDER BY t.booked_at DESC, t.id DESC
+            """,
+            [.integer(accountID)]
+        )
+        return try rows.compactMap { row in
+            guard let bookedAt = row["booked_at"]?.string.flatMap(Self.date),
+                  let amount = try fields.open(row["amount"], "transaction.amount").flatMap({ Decimal(string: $0) })
+            else { return nil }
+            return TransactionRecord(
+                accountExternalID: try fields.open(row["account_external_id"], "account.external_id_sealed") ?? "",
+                externalID: try fields.open(row["external_id_sealed"], "transaction.external_id_sealed") ?? "",
+                bookedAt: bookedAt, valueAt: row["value_at"]?.string.flatMap(Self.date), amount: amount,
+                currency: row["currency"]?.string ?? "",
+                counterparty: try fields.open(row["counterparty"], "transaction.counterparty"),
+                purpose: try fields.open(row["purpose"], "transaction.purpose"),
+                category: try fields.open(row["category"], "transaction.category"),
+                booked: row["booked"]?.bool ?? true, raw: try fields.open(row["raw_json"], "transaction.raw_json")
+            )
         }
     }
 
