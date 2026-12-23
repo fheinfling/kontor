@@ -6,17 +6,19 @@ HIBPA fields. TAN methods and transaction capabilities belong to a later change.
 
 The product registration ID comes from the login Keychain, service
 `com.franzheinfling.kontor`, account `fints.product-id`. **The supplied URL receives
-that ID, including when its host is mistyped.** Verify the bank's published
-endpoint, use the installed setgid binary, and require egress confinement.
+that ID.** kontor refuses hosts missing from the allowed-hosts list, so check the
+host against the bank's published endpoint when you add it.
 
 ## Before contact
 
-1. Complete [egress setup steps 1–4](../scripts/egress/README.md). Step 4's
-   connect-tester check (confined: an unlisted host blocked, the listed host
-   reachable) must pass before sending a registration ID. kontor's own check shows
-   only that the block rule is active, not that the listed host is right.
-2. Put the bank endpoint's host in `/etc/pf.anchors/kontor.hosts`, then refresh:
-   `sudo pfctl -a kontor -t kontor_allow -T replace -f /etc/pf.anchors/kontor.hosts`.
+1. Install kontor as described in the [README](../README.md#install).
+2. Add the bank endpoint's host to the local list, replacing the synthetic one:
+
+   ```sh
+   mkdir -p ~/Library/Application\ Support/kontor
+   echo fints.testbank.example >> ~/Library/Application\ Support/kontor/allowed-hosts
+   ```
+
 3. Add the registration ID using an interactive prompt, without putting it in
    arguments, environment variables, or shell history:
 
@@ -29,7 +31,7 @@ endpoint, use the installed setgid binary, and require egress confinement.
    arguments below privately with the verified endpoint and bank code:
 
    ```sh
-   /usr/local/bin/kontor fints probe 12345678 https://fints.testbank.example/
+   ~/.local/bin/kontor fints probe 12345678 https://fints.testbank.example/
    echo "exit $?"
    ```
 
@@ -53,7 +55,7 @@ because BPD can be shared.
 | Raw message or invalid base64 | Reassess the body-encoding assumption with the symptom; no automatic fallback. |
 | HTTP 400 or 415 | Verify the endpoint and the assumed content type. |
 | HTTP 3xx | Obtain the actual endpoint from bank documentation; redirects are refused. |
-| URLError -1004 while confined | Check and refresh the local allowlist. |
+| URLError -1004 | The server refused or is unreachable; check the URL and the network. |
 | URLError -1001 | The request timed out; investigate connectivity before another attempt. |
 | URLError -1200 through -1206 | Investigate TLS, certificates, system date, and network; keep trust checks enabled. |
 | 9xxx at message scope or against HKIDN | The bank may refuse anonymous access; anonymous access is optional (Formals C.5, p.63; PIN/TAN p.45). This does not by itself identify a kontor defect. |
@@ -78,6 +80,5 @@ the response size cap tied to the uncompressed body.
 Keep bank names, codes, URLs, output, and registration details outside this public
 repository and its PRs. Before starting a later change or the login design, record A1–A3,
 HKTAN v7 acceptance, and any charset failure privately. The public record should
-state only whether one anonymous bank probe passed and its date. The confinement
-check (egress step 4) passed on the target Mac on 2026-11-29. No anonymous bank probe
+state only whether one anonymous bank probe passed and its date. No anonymous bank probe
 has passed yet.

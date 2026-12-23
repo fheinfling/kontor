@@ -5,7 +5,7 @@ import FinTSKit
 @testable import KontorCLI
 
 /// Protocol fixtures: Formals pp.23–24, 63–66, 87, 115, 128; PIN/TAN pp.45–46, 64–66.
-/// URL, egress, output and transport assertions are the probe's application policy.
+/// URL, host list, output and transport assertions are the probe's application policy.
 @Suite(.serialized)
 struct ProbeCLITests {
     private let productID = "TESTPRODUCTID"
@@ -195,13 +195,13 @@ struct ProbeCLITests {
             let result = try command(arguments)
             equal(result.status, 2)
             equal(result.output.contains("fints probe BLZ URL"), true)
-            equal(result.output.contains("always require the egress allowlist"), true)
+            equal(result.output.contains("contact only hosts listed"), true)
             equal(result.errors, "")
             hidden(result.output)
         }
     } }
 
-    @Test func wrongArgumentCountAndFlagsFailBeforeEgress() async { await check {
+    @Test func wrongArgumentCountAndFlagsFailBeforeTheHostCheck() async { await check {
         for arguments in [[], ["12345678"], ["12345678", endpoint, "extra"], ["12345678", endpoint, "--probe"]] {
             let result = try command(["fints", "probe"] + arguments)
             equal(result.status, 1)
@@ -213,7 +213,7 @@ struct ProbeCLITests {
         }
     } }
 
-    @Test func invalidBankCodeFailsBeforeEgress() async { await check {
+    @Test func invalidBankCodeFailsBeforeTheHostCheck() async { await check {
         let result = try command(["fints", "probe", "1234", endpoint])
         equal(result.status, 1)
         equal(result.output, "")
@@ -223,7 +223,7 @@ struct ProbeCLITests {
         hidden(result.errors)
     } }
 
-    @Test func badURLIsRejectedBeforeEgress() async { await check {
+    @Test func badURLIsRejectedBeforeTheHostCheck() async { await check {
         let result = try command(["fints", "probe", "12345678", "http://fints.testbank.example/"])
         equal(result.status, 1)
         equal(result.output, "")
@@ -232,12 +232,7 @@ struct ProbeCLITests {
         hidden(result.errors)
     } }
 
-    @Test func strictEgressRefusesBeforeKeychainOrNetwork() async { await check {
-        // A confined binary would not exercise refusal. Fail the precondition rather than contact anything.
-        let confinement = try command(["egress"])
-        let unconfined = confinement.status == 1 && confinement.output.hasPrefix("unconfined:")
-        equal(unconfined, true)
-        guard unconfined else { return }
+    @Test func unlistedHostRefusesBeforeKeychainOrNetwork() async { await check {
         let result = try command(["fints", "probe", "12345678", endpoint])
         equal(result.status, 1)
         equal(result.output, "")
@@ -339,7 +334,7 @@ extension ProbeCLITests {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ProbeURLProtocol.self]
         configuration.connectionProxyDictionary = ["HTTPEnable": 1, "HTTPProxy": "fints.testbank.example", "HTTPPort": 443]
-        return try HTTPSTransport(url: url(endpoint), configuration: configuration)
+        return try HTTPSTransport(url: url(endpoint), allowedHosts: listed, configuration: configuration)
     }
     private func transportFailure(_ transport: HTTPSTransport, expected: HTTPSError,
                                   sourceLocation: SourceLocation = #_sourceLocation) async {
@@ -389,7 +384,7 @@ extension ProbeCLITests {
     } }
 
     @Test func transportConfigurationIsEphemeralDirectAndBounded() async { await check {
-        for client in [try transport(.success), try HTTPSTransport(url: url())] {
+        for client in [try transport(.success), try HTTPSTransport(url: url(), allowedHosts: listed)] {
             defer { client.session.finishTasksAndInvalidate() }
             let configuration = client.session.configuration
             equal(configuration.identifier, nil)
@@ -412,8 +407,8 @@ extension ProbeCLITests {
                     let configuration = URLSessionConfiguration.ephemeral
                     configuration.protocolClasses = [ProbeURLProtocol.self]
                     let client: HTTPSTransport
-                    if configurable { client = try HTTPSTransport(url: url(address), configuration: configuration) }
-                    else { client = try HTTPSTransport(url: url(address)) }
+                    if configurable { client = try HTTPSTransport(url: url(address), allowedHosts: listed, configuration: configuration) }
+                    else { client = try HTTPSTransport(url: url(address), allowedHosts: listed) }
                     client.session.finishTasksAndInvalidate()
                     Issue.record("Transport initializer accepted non-HTTPS URL")
                 } catch {

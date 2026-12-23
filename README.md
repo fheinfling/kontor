@@ -17,14 +17,14 @@ Licensed for noncommercial use only: see [LICENSE.md](LICENSE.md).
 - **Apple frameworks only in `KontorApple` and the shells.**
 - **No payment code, anywhere.**
 - **Secrets only in the Keychain**, through `SecretStore`.
-- **Egress allowlist before the first credential.** See `scripts/egress/`.
+- **Only listed hosts are contacted**, checked in kontor itself. See [Allowed hosts](#allowed-hosts).
 
 ## Layout
 | Target | Imports | Contents |
 |---|---|---|
 | `KontorCore` | Foundation | models, ledger over the system SQLite, `Connector` and adapter protocols, sync engine, CSV |
 | `FinTSKit` | Foundation | FinTS message parsing, anonymous dialog and public bank parameters; no networking |
-| `KontorApple` | Security, CryptoKit, … | Keychain, field cipher, notifier, launch agent, egress check |
+| `KontorApple` | Security, CryptoKit, … | Keychain, field cipher, notifier, launch agent |
 | `KontorCLI` | all of the above | the command-line tool as a library: `KontorCommandLine.run(arguments:connectors:)` |
 | `kontor` | `KontorCLI` | the executable; registers no connectors |
 
@@ -45,24 +45,27 @@ No connectors are built yet, so `sync` exits 0 without contacting anything.
 CSV parser fuzzing runs with libFuzzer on Linux; see [Fuzz/README.md](Fuzz/README.md)
 for the local Docker command and crash replay instructions.
 
-The anonymous probe is `/usr/local/bin/kontor fints probe 12345678 https://fints.testbank.example/` (synthetic example).
-**It sends the Keychain product ID to the URL given; a mistyped host receives it.**
-Use the installed, confined binary and the local bank-host allowlist. Complete the
-[first-contact checks](docs/fints-probe.md), including the confinement curl probe,
-before contacting a bank. The probe uses no customer login and stores no bank data.
+The anonymous probe is `kontor fints probe 12345678 https://fints.testbank.example/` (synthetic example).
+It sends the Keychain product ID to the URL given, whose host must be in the allowed-hosts list.
+Complete the [first-contact checks](docs/fints-probe.md) before contacting a bank. The probe uses no customer login and stores no bank data.
 
-## Install, confined
-The egress allowlist matches the sync by its effective group, so the real installation is a setgid binary (full steps in `scripts/egress/README.md`):
+## Allowed hosts
+`kontor fints` contacts only hosts listed in `~/Library/Application Support/kontor/allowed-hosts`, one hostname
+per line, exact match, `#` for comments. Without the file it contacts nothing. A connector in another package must
+restrict itself in the same way: hosts fixed in its code, no redirects.
+
+This stops a mistyped or wrong address from receiving a product ID or PIN. It is a check in kontor's own code, so
+it cannot contain a kontor that has itself been tampered with, and nothing in the operating system backs it up.
+
+## Install
+No administrator rights are needed:
 
 ```sh
 swift build -c release
-sudo install -m 2755 -o root -g kontor .build/release/kontor /usr/local/bin/kontor
-/usr/local/bin/kontor egress
-/usr/local/bin/kontor schedule
+mkdir -p ~/.local/bin && install -m 755 .build/release/kontor ~/.local/bin/kontor
+~/.local/bin/kontor schedule
 ```
-`kontor egress` prints `confined: effective group 'kontor', ...` when the pf allowlist applies, which it tests with a forbidden loopback connection. `kontor schedule` registers a launch agent that runs this binary every 4 hours and at login.
-
-`kontor sync` and `kontor fints` always refuse to connect unconfined. Re-scheduling keeps any `EnvironmentVariables` already in the launch agent's plist.
+`kontor schedule` registers a launch agent that runs this binary every 4 hours and at login. Re-scheduling keeps any `EnvironmentVariables` already in the launch agent's plist.
 
 Data lives in `~/Library/Application Support/kontor/kontor.db` (mode 0600). Account names,
 providers and masked IBANs; balances; holding names, ISINs, quantities, prices and values;

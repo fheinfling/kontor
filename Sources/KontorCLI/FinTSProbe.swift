@@ -13,26 +13,26 @@ extension KontorCommandLine {
         guard let host = parts.host, !host.isEmpty else { throw .usage("FinTS URL requires a host") }
         guard parts.user == nil, parts.password == nil else { throw .usage("FinTS URL must not contain credentials") }
         guard parts.fragment == nil else { throw .usage("FinTS URL must not contain a fragment") }
-        guard parts.port == nil || parts.port == 443 else { throw .usage("the egress allowlist only passes port 443") }
+        guard parts.port == nil || parts.port == 443 else { throw .usage("the FinTS URL must use port 443") }
         guard let url = parts.url else { throw .usage("invalid FinTS URL") }
         return url
     }
     static func fintsProbe(_ arguments: [String], secrets: any SecretStore,
-                           egress: () -> EgressConfinement.Status) async throws {
+                           allowedHosts: () -> AllowedHosts) async throws {
         guard arguments.count == 2 else { throw CLIError.usage("expected fints probe BLZ URL") }
         let bankCode = arguments[0]
         do { try AnonymousDialog.validateBankCode(bankCode) }
         catch { throw CLIError.usage(error.description) }
         let url = try bankURL(arguments[1])
-        try checkEgress(egress())
+        // Before the Keychain is read: a host that is not listed stops here.
+        let transport = try HTTPSTransport(url: url, allowedHosts: allowedHosts())
+        defer { transport.session.finishTasksAndInvalidate() }
         guard let productID = try secrets.getString(fintsProductIDKey) else {
             throw CLIError.failed(
                 "no FinTS product ID in the Keychain (service com.franzheinfling.kontor, account fints.product-id); "
                     + "add it with: security add-generic-password -s com.franzheinfling.kontor -a fints.product-id -w"
             )
         }
-        let transport = try HTTPSTransport(url: url)
-        defer { transport.session.finishTasksAndInvalidate() }
         print(try await probe(bankCode: bankCode, url: url, productID: productID, send: transport.post))
     }
     /// Scrub even bank-controlled display fields and injected transport errors before output.

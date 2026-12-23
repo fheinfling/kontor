@@ -89,12 +89,6 @@ struct BPDSummarySmokeTests {
         }
     }
 
-    @Test func egressIsAlwaysRequired() throws {
-        let unconfined = EgressConfinement.Status.unconfined(reason: "test")
-        #expect(throws: CLIError.self) { try KontorCommandLine.checkEgress(unconfined) }
-        try KontorCommandLine.checkEgress(.confined(group: "kontor"))
-    }
-
     @Test func zeroMessageSizeMeansNotLimited() async throws {
         var parameters = bpd
         parameters[0] = segment("HIBPA", 3, [["7"], ["280", "12345678"], ["Testbank"], ["1"], ["1"], ["300"], ["0"]])

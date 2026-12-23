@@ -73,7 +73,7 @@ struct HTTPSTransportTests {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ProbeURLProtocol.self]
         guard let url = URL(string: address) else { throw FixtureFailure.invalidURL }
-        return try HTTPSTransport(url: url, configuration: configuration)
+        return try HTTPSTransport(url: url, allowedHosts: listed, configuration: configuration)
     }
     private func fails(_ expected: HTTPSError, sourceLocation: SourceLocation = #_sourceLocation,
                        _ body: () async throws -> Data) async {
@@ -117,7 +117,7 @@ struct HTTPSTransportTests {
         await check {
             guard let url = URL(string: "file:///tmp/testbank") else { throw FixtureFailure.invalidURL }
             do {
-                let connection = try HTTPSTransport(url: url)
+                let connection = try HTTPSTransport(url: url, allowedHosts: listed)
                 connection.session.finishTasksAndInvalidate()
                 Issue.record("Expected scheme rejection")
             } catch let error as HTTPSError { equal(error, .invalidURL) }

@@ -38,7 +38,7 @@ products += [
     // exposed as `.executable(name: "kontor", targets: [<that target>])`.
     .library(name: "KontorCLI", targets: ["KontorCLI"]),
     // The private package's own commands (e.g. a connector login) run before KontorCommandLine.run
-    // and need the Keychain store and the egress check directly.
+    // and need the Keychain store directly.
     .library(name: "KontorApple", targets: ["KontorApple"]),
     .executable(name: "kontor", targets: ["kontor"]),
 ]

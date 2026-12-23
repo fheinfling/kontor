@@ -17,7 +17,7 @@ You can expect an acknowledgement within a few days. There is no bug bounty.
 
 Everything in this repository, in particular: anything that could expose credentials or financial
 data (Keychain use, the database, logs), any code path that could move money (the project is
-read-only by design), the egress allowlist in `scripts/egress/`, and the CI and review tooling.
+read-only by design), the allowed-hosts check, and the CI and review tooling.
 
 ## Supported versions
 
