@@ -82,11 +82,13 @@ public struct HoldingRecord: Codable, Sendable, Equatable {
     public var quantity: Decimal
     public var price: Decimal?
     public var value: Decimal?
+    /// Per unit, as the provider reports it; nil when it does not.
+    public var purchasePrice: Decimal?
     public var currency: String
 
     public init(
         accountExternalID: String, at: Date, isin: String?, name: String,
-        quantity: Decimal, price: Decimal?, value: Decimal?, currency: String
+        quantity: Decimal, price: Decimal?, value: Decimal?, purchasePrice: Decimal? = nil, currency: String
     ) {
         self.accountExternalID = accountExternalID
         self.at = at
@@ -95,6 +97,7 @@ public struct HoldingRecord: Codable, Sendable, Equatable {
         self.quantity = quantity
         self.price = price
         self.value = value
+        self.purchasePrice = purchasePrice
         self.currency = currency
     }
 }

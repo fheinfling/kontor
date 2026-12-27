@@ -24,7 +24,8 @@ public actor Ledger {
     private let db: Database
     private let fields: FieldStorage
 
-    /// Opens or creates the ledger. Unsupported schema versions are refused; their data is not converted or deleted.
+    /// Opens or creates the ledger. The previous schema version is backed up beside the file and upgraded; any
+    /// other is refused, with its data untouched.
     public init(path: String, cipher: any FieldCipher) throws {
         if path != ":memory:" {
             // A bare file name has no directory component; creating "" would fail.
@@ -242,14 +243,15 @@ public actor Ledger {
                 guard let accountID = ids[r.accountExternalID] else { continue }
                 try db.run(
                     """
-                    INSERT INTO holding_snapshot (account_id, run_id, at, isin, name, quantity, price, value, currency)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    INSERT INTO holding_snapshot (account_id, run_id, at, isin, name, quantity, price, value, purchase_price, currency)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     [
                         .integer(accountID), .integer(runID), .text(Self.iso(r.at)), try fields.seal(r.isin, "holding_snapshot.isin"),
                         try fields.seal(r.name, "holding_snapshot.name"), try fields.seal(Self.decimal(r.quantity), "holding_snapshot.quantity"),
                         try fields.seal(r.price.map(Self.decimal), "holding_snapshot.price"),
-                        try fields.seal(r.value.map(Self.decimal), "holding_snapshot.value"), .text(r.currency),
+                        try fields.seal(r.value.map(Self.decimal), "holding_snapshot.value"),
+                        try fields.seal(r.purchasePrice.map(Self.decimal), "holding_snapshot.purchase_price"), .text(r.currency),
                     ]
                 )
                 count += 1
@@ -284,6 +286,7 @@ public actor Ledger {
                 quantity: quantity,
                 price: try fields.open(row["price"], "holding_snapshot.price").flatMap { Decimal(string: $0) },
                 value: try fields.open(row["value"], "holding_snapshot.value").flatMap { Decimal(string: $0) },
+                purchasePrice: try fields.open(row["purchase_price"], "holding_snapshot.purchase_price").flatMap { Decimal(string: $0) },
                 currency: row["currency"]?.string ?? ""
             )
         }.sorted { $0.name < $1.name }
