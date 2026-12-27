@@ -9,7 +9,8 @@ private struct Fixture {
     static let account = AccountRecord(externalID: "DE00TEST", provider: "PrivateBank", kind: .depot,
                                        name: "Giro", ibanMasked: "DE00MASK", currency: "EUR", isPortfolio: true)
     static let holding = HoldingRecord(accountExternalID: "DE00TEST", at: at, isin: "SECRETISIN", name: "PrivateFund",
-                                       quantity: Decimal(string: "12.345")!, price: 123, value: Decimal(string: "1518.435")!, currency: "EUR")
+                                       quantity: Decimal(string: "12.345")!, price: 123, value: Decimal(string: "1518.435")!,
+                                       purchasePrice: Decimal(string: "98.7654")!, currency: "EUR")
     static let transaction = TransactionRecord(accountExternalID: "DE00TEST", externalID: "DE00TX", bookedAt: at,
                                                amount: Decimal(string: "-99.75")!, currency: "EUR", counterparty: "PrivatePerson",
                                                purpose: "PrivatePurpose", category: "PrivateCategory", raw: "{\"privateTX\":true}")
@@ -19,7 +20,8 @@ private struct Fixture {
     static let values: [String: [String: String]] = [
         "account": ["external_id_sealed": "DE00TEST", "provider": "PrivateBank", "name": "Giro", "iban_masked": "DE00MASK"],
         "balance_snapshot": ["amount": "100.5"],
-        "holding_snapshot": ["name": "PrivateFund", "isin": "SECRETISIN", "quantity": "12.345", "price": "123", "value": "1518.435"],
+        "holding_snapshot": ["name": "PrivateFund", "isin": "SECRETISIN", "quantity": "12.345", "price": "123", "value": "1518.435",
+                             "purchase_price": "98.7654"],
         "transaction": ["external_id_sealed": "DE00TX", "amount": "-99.75", "counterparty": "PrivatePerson",
                         "purpose": "PrivatePurpose", "category": "PrivateCategory", "raw_json": "{\"privateTX\":true}"],
         "activity": ["external_id_sealed": "DE00ACT", "isin": "SECRETISIN", "quantity": "321", "price": "456", "fee": "7.89",
@@ -45,7 +47,7 @@ private struct Fixture {
 
     func checkStoredValues() throws {
         let db = try Database(path: path)
-        #expect(try db.query("PRAGMA user_version").first?["user_version"]?.int64 == 5)
+        #expect(try db.query("PRAGMA user_version").first?["user_version"]?.int64 == 6)
         for (table, values) in Self.values {
             let row = try #require(db.query("SELECT * FROM \"\(table)\"").first)
             for (column, expected) in values {

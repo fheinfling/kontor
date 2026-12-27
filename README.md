@@ -112,4 +112,4 @@ equality within a table; row counts, relationships and ciphertext lengths are al
 Connection identifiers, action messages and sync errors must not contain credentials or
 financial details.
 
-The schema is created fresh; pre-release databases with older schema versions must be deleted and synced again.
+A database with the previous schema version is upgraded when it is opened; kontor first writes a copy beside it (`kontor.db.v5-backup`), which it never deletes. Its fields stay encrypted. Older versions must be deleted and synced again.
